@@ -1139,6 +1139,20 @@ button.ui-toast-x:focus-visible { outline: 2px solid var(--accent); outline-offs
 dialog.rv-confirm.ho-import { max-width: min(640px, calc(100vw - 32px)); width: 100%; }
 .ho-list { margin: 0 0 10px 1.2em; padding: 0; font-size: 14px; max-height: 12em; overflow: auto; }
 
+/* 1124-3 匯入交接包：每格狀態（圖示＋文字，不只靠顏色）、還差哪一步、按灰按鈕時的說明 */
+.ho-st { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.ho-ic { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; align-items: center; justify-content: center; font-size: 13px; line-height: 1; flex: none; }
+.ho-st-ok { color: var(--accent); }
+.ho-st-ok .ho-ic { background: var(--accent); color: var(--on-accent); }
+.ho-st-todo .ho-ic { border: 2px solid var(--muted); color: transparent; box-sizing: border-box; }
+.ho-st-bad { color: var(--danger); }
+.ho-st-bad .ho-ic { background: var(--danger-solid); color: var(--on-danger); }
+.ho-need { text-align: right; font-weight: 600; }
+.ho-need:not(:empty)::before { content: "👉 "; }
+.ho-block { text-align: right; font-weight: 600; color: var(--danger); }
+.ho-import tr.ho-hl { outline: 2px solid var(--lowconf-border); outline-offset: -2px; background: var(--lowconf-bg); border-radius: 6px; }
+.ho-import button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+
 
 /* 1024-4 總覽、第1、2步 */
 .pj-short { font-size: 15px; line-height: 1.5; }
