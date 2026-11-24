@@ -741,6 +741,11 @@ def test_import_dialog_status_1124():
     vid = {"檔名": "甲集.mp4", "路徑": "/假/甲集.mp4"}
     st = lambda **k: {"系統": "mac", "工具版本": "x", "匯入": {"交接包": None, "原片": None, "複製": None, "工作": None, **k}}
     pre = "function dlg() { const d = H.makeEl('dialog', {id: 'ho-import'}, ''); d.open = true; return d; }\n"
+    click = ("const d = dlg(); await hoRenderImport(d);"
+             "await H.listeners.filter((x) => x.el.id === 'ho-start' && x.type === 'click').pop().fn({});"
+             "const m = d.querySelector('#ho-imp-msg'); const row = d.querySelector('#ho-row-vid');"
+             "return {starts: H.log.filter((x) => x[0] === 'POST' && x[1].includes('import/start')).length,"
+             " msg: m.textContent, cls: m.className, hl: row.classList.contains('ho-hl')};")
     def case(name, state):
         return {"名稱": name, "程式": f"H.apiGetData['/api/handoff/state'] = {json.dumps(state, ensure_ascii=False)};"
                                  "const d = dlg(); await hoRenderImport(d); return d.innerHTML;"}
@@ -750,6 +755,9 @@ def test_import_dialog_status_1124():
         case("複製中", st(**{"交接包": zipp, "複製": {"狀態": "複製中", "百分比": 40}})),
         case("複製失敗", st(**{"交接包": zipp, "複製": {"狀態": "失敗", "錯誤": "空間不足"}})),
         case("都選好", st(**{"交接包": zipp, "原片": vid})),
+        # 按「開始匯入」：沒選好 → 不送 API、只顯示原因並框出沒做的那一格；選好 → 送一次 start
+        {"名稱": "按灰鈕", "程式": f"H.apiGetData['/api/handoff/state'] = {json.dumps(st(**{'交接包': zipp}), ensure_ascii=False)};" + click},
+        {"名稱": "按亮鈕", "程式": f"H.apiGetData['/api/handoff/state'] = {json.dumps(st(**{'交接包': zipp, '原片': vid}), ensure_ascii=False)};" + click},
     ]}
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
         json.dump(spec, f, ensure_ascii=False)
@@ -768,8 +776,12 @@ def test_import_dialog_status_1124():
     # 複製失敗：② 失敗、提示重新選
     assert "複製失敗" in d and "還差 ②：重新選原片" in d and 'class="primary" id="ho-vid"' in d, d
     # 都選好：沒有「還差」、開始匯入可按
-    assert "還差" not in e and 'id="ho-start" >' in e, e
+    assert "還差" not in e and re.search(r'id="ho-start"\s*>', e), e
     assert "aria-disabled" not in e and not re.search(r'id="ho-start" disabled', e), e
+    # 按灰鈕：不送 start、顯示原因、框出②；按亮鈕：送一次
+    g, y = got["按灰鈕"], got["按亮鈕"]
+    assert g == {"starts": 0, "msg": "還要先選原片，才能開始匯入", "cls": "ho-block", "hl": True}, g
+    assert y["starts"] == 1, y
 
 
 def test_close_box_errors_split_1023():
