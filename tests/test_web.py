@@ -727,6 +727,51 @@ def test_import_errors_popup_only_when_unexpected_1023():
     assert got["別頁開的工作"] == {"alerts": 0}, got
 
 
+def test_import_dialog_status_1124():
+    """匯入交接包視窗（1124-3）：每格有「圖示＋文字」狀態、按鈕上方寫還差哪一步、沒選好時用 aria-disabled（不是 disabled）。"""
+    import json
+    import shutil
+    import subprocess
+    import tempfile
+
+    node = shutil.which("node")
+    if not node:
+        return
+    zipp = {"路徑": "/假/包.zip", "檔名": "包.zip", "摘要": {"哪一段": "第3步", "原片檔名": "甲集.mp4"}}
+    vid = {"檔名": "甲集.mp4", "路徑": "/假/甲集.mp4"}
+    st = lambda **k: {"系統": "mac", "工具版本": "x", "匯入": {"交接包": None, "原片": None, "複製": None, "工作": None, **k}}
+    pre = "function dlg() { const d = H.makeEl('dialog', {id: 'ho-import'}, ''); d.open = true; return d; }\n"
+    def case(name, state):
+        return {"名稱": name, "程式": f"H.apiGetData['/api/handoff/state'] = {json.dumps(state, ensure_ascii=False)};"
+                                 "const d = dlg(); await hoRenderImport(d); return d.innerHTML;"}
+    spec = {"前置": pre, "情境": [
+        case("沒選", st()),
+        case("只選交接包", st(**{"交接包": zipp})),
+        case("複製中", st(**{"交接包": zipp, "複製": {"狀態": "複製中", "百分比": 40}})),
+        case("複製失敗", st(**{"交接包": zipp, "複製": {"狀態": "失敗", "錯誤": "空間不足"}})),
+        case("都選好", st(**{"交接包": zipp, "原片": vid})),
+    ]}
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+        json.dump(spec, f, ensure_ascii=False)
+    harness = WEB.parent.parent / "tests" / "web_harness.js"
+    out = subprocess.run([node, str(harness), str(WEB / "handoff.js"), f.name], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    a, b, c, d, e = (got[k] for k in ("沒選", "只選交接包", "複製中", "複製失敗", "都選好"))
+    # 沒選：① 待辦、按鈕主色、提示還差 ①；開始匯入是 aria-disabled 不是 disabled
+    assert "還沒選" in a and "還差 ①" in a and 'id="ho-zip"' in a and 'class="primary" id="ho-zip"' in a, a
+    assert 'id="ho-start" aria-disabled="true"' in a and not re.search(r'id="ho-start" disabled', a), a
+    # 只選交接包：① 已選（白底按鈕）、② 還沒選（主色按鈕）、提示還差 ②
+    assert "已選" in b and "還差 ②：選原片" in b and 'class="primary" id="ho-vid"' in b and 'class="secondary" id="ho-zip"' in b, b
+    # 複製中：② 複製中、選原片鎖住、提示等待
+    assert "複製中" in c and "完成後就能開始匯入" in c and re.search(r'id="ho-vid" disabled', c), c
+    # 複製失敗：② 失敗、提示重新選
+    assert "複製失敗" in d and "還差 ②：重新選原片" in d and 'class="primary" id="ho-vid"' in d, d
+    # 都選好：沒有「還差」、開始匯入可按
+    assert "還差" not in e and 'id="ho-start" >' in e, e
+    assert "aria-disabled" not in e and not re.search(r'id="ho-start" disabled', e), e
+
+
 def test_close_box_errors_split_1023():
     """終審 M1：結案打包／清理跟交接框同一套分流——可以改正的（找不到位置、檔案又有變動再清一次）只留紅字，
     意外的（伺服器標 `意外`、或句尾「請將錯誤訊息通知開發者。」）才跳錯誤視窗。"""

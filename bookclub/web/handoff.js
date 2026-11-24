@@ -196,16 +196,26 @@ async function hoRenderImport(dlg) {
   }
   const s = (v.z || {})["摘要"] || {};
   const name = s["原片檔名"] || "原片";
+  // 1124-3：每一格都標「圖示＋文字」的狀態（不只靠顏色），按鈕上方寫還差哪一步
+  const stat = (k, text) => `<span class="ho-st ho-st-${k}"><span class="ho-ic" aria-hidden="true">${{ ok: "✓", todo: "○", bad: "✕" }[k]}</span>${text}</span>`;
+  const cpFailed = !!(v.cp && v.cp["狀態"] === "失敗");
+  const hasVid = !!(v.v && v.v["路徑"]);
   const zipHtml = v.z
-    ? `<b>${esc(v.z["檔名"])}</b><div class="muted">${esc(s["哪一段"] === "第5步" ? "第 5 步交接（含成品）" : "第 3 步交接")}・${esc(s["電腦"] || "")}・${esc(String(s["匯出時間"] || "").replace("T", " ").slice(5, 16))}</div>`
-    : `<span class="muted">還沒選</span>`;
+    ? `${stat("ok", "已選")}<div><b>${esc(v.z["檔名"])}</b></div><div class="muted">${esc(s["哪一段"] === "第5步" ? "第 5 步交接（含成品）" : "第 3 步交接")}・${esc(s["電腦"] || "")}・${esc(String(s["匯出時間"] || "").replace("T", " ").slice(5, 16))}</div>`
+    : stat("todo", "還沒選");
   let vidHtml = `<span class="muted">先選交接包</span>`;
   if (v.z) {
-    vidHtml = `<div>請選從雲端空間下載的「<b>${esc(name)}</b>」</div>`;
-    if (v.v) vidHtml += `<div><b>${esc(v.v["檔名"] || "")}</b></div>`;
-    if (v.copying) vidHtml += `<div class="pk-copy"><progress max="100" value="${v.cp["百分比"]}"></progress> 複製進 Ubuntu 中… <b>${v.cp["百分比"]}%</b></div>`;
-    else if (v.cp && v.cp["狀態"] === "失敗") vidHtml += `<div><span class="badge error">複製失敗</span> ${esc(v.cp["錯誤"] || "")}（重新選一次）</div>`;
+    if (v.copying) vidHtml = stat("todo", "複製中") + `<div class="pk-copy"><progress max="100" value="${v.cp["百分比"]}"></progress> 複製進 Ubuntu 中… <b>${v.cp["百分比"]}%</b></div>`;
+    else if (cpFailed) vidHtml = stat("bad", "複製失敗") + `<div class="muted">${esc(v.cp["錯誤"] || "")}（重新選一次）</div>`;
+    else if (v.v) vidHtml = stat("ok", "已選") + `<div><b>${esc(v.v["檔名"] || "")}</b></div>`;
+    else vidHtml = stat("todo", "還沒選") + `<div class="muted">請選從雲端空間下載的「<b>${esc(name)}</b>」</div>`;
   }
+  // 還差哪一步：沒有交接包 → ①；原片在複製 → 等；沒有原片 → ②
+  const need = !v.z ? "還差 ①：選交接包（zip）"
+    : v.copying ? "原片複製中，完成後就能開始匯入"
+    : !hasVid ? (cpFailed ? "還差 ②：重新選原片" : "還差 ②：選原片") : "";
+  const blockWhy = !v.z ? "還要先選交接包，才能開始匯入"
+    : v.copying ? "原片還在複製，完成後才能開始匯入" : "還要先選原片，才能開始匯入";
   let bottom = "";
   if (v.js === "要確認") {
     // 宇軒 10-22：粗體一句重點＋一行說明；改過的地方最多列 3 類白話，不列檔名
@@ -241,20 +251,31 @@ async function hoRenderImport(dlg) {
     clearTimeout(hoImpTimer);
     return;
   } else {
-    bottom = `<p id="ho-imp-msg" role="status">${v.status ? (v.js === "失敗" ? `<span class="badge error">沒有匯入</span> ` : "") + esc(v.status) : ""}</p>
+    const msg = v.status ? (v.js === "失敗" ? `<span class="badge error">沒有匯入</span> ` : "") + esc(v.status) : esc(v.ready ? "" : need);
+    // 還沒選好時不用 disabled（按不到、讀屏也讀不到原因）：改 aria-disabled，按下去說明還差什麼
+    const startAttr = v.running ? "disabled" : v.ready ? "" : `aria-disabled="true"`;
+    bottom = `<p id="ho-imp-msg" role="status" class="${v.status ? "" : "ho-need"}">${msg}</p>
       <div class="rv-confirm-btns"><button class="ghost" id="ho-cancel" ${v.running ? "disabled" : ""}>取消</button>
-        <button class="primary" id="ho-start" ${v.ready ? "" : "disabled"}>開始匯入</button></div>`;
+        <button class="primary" id="ho-start" ${startAttr}>開始匯入</button></div>`;
   }
+  // 下一步的按鈕用主色（深色），已完成的那格用白底
+  const zipBtnCls = v.z ? "secondary" : "primary";
+  const vidBtnCls = hasVid || v.copying ? "secondary" : "primary";
+  const vidBtnText = hasVid ? "換一支" : cpFailed ? "重新選原片" : "選原片";
   dlg.innerHTML = `<h2 id="ho-import-title">匯入交接包</h2>
     <p class="hint">不用自己解壓縮，在這裡選 zip 就好。</p>
     <table class="kv pk-table"><tbody>
-      <tr><td class="pk-what">① 交接包</td><td class="pk-btns"><button class="secondary" id="ho-zip" ${v.running ? "disabled" : ""}>${v.z ? "換一個" : "選交接包（zip）"}</button></td><td class="pk-file">${zipHtml}</td></tr>
-      <tr><td class="pk-what">② 原片</td><td class="pk-btns">${v.z ? `<button class="secondary" id="ho-vid" ${v.running || v.copying ? "disabled" : ""}>${v.v ? "換一支" : "選原片"}</button>` : ""}</td><td class="pk-file">${vidHtml}</td></tr>
+      <tr id="ho-row-zip"><td class="pk-what">① 交接包</td><td class="pk-btns"><button class="${zipBtnCls}" id="ho-zip" ${v.running ? "disabled" : ""}>${v.z ? "換一個" : "選交接包（zip）"}</button></td><td class="pk-file">${zipHtml}</td></tr>
+      <tr id="ho-row-vid"><td class="pk-what">② 原片</td><td class="pk-btns">${v.z ? `<button class="${vidBtnCls}" id="ho-vid" ${v.running || v.copying ? "disabled" : ""}>${vidBtnText}</button>` : ""}</td><td class="pk-file">${vidHtml}</td></tr>
     </tbody></table>
     <div id="ho-typed2" hidden><p class="hint" id="ho-typed2-why"></p>
       <input type="text" id="ho-path2" size="44" placeholder="完整的路徑"> <button class="secondary" id="ho-typed2-go">用這個</button></div>
     ${bottom}`;
-  const say = (html) => { const m = dlg.querySelector("#ho-imp-msg"); if (m) m.innerHTML = html; };
+  const say = (html) => {   // 錯誤訊息不沿用「還差哪一步」的樣式，也清掉按灰按鈕時框的那一格
+    const m = dlg.querySelector("#ho-imp-msg");
+    if (m) { m.className = ""; m.innerHTML = html; }
+    dlg.querySelectorAll("tr.ho-hl").forEach((t) => t.classList.remove("ho-hl"));
+  };
   const typed = (why, url) => {
     dlg.querySelector("#ho-typed2").hidden = false;
     dlg.querySelector("#ho-typed2-why").textContent = why;
@@ -290,6 +311,14 @@ async function hoRenderImport(dlg) {
   });
   const sb = dlg.querySelector("#ho-start");
   if (sb) sb.addEventListener("click", async () => {
+    if (sb.getAttribute("aria-disabled") === "true") {   // 還沒選好：說明原因，並框出沒做的那一格
+      const m = dlg.querySelector("#ho-imp-msg");
+      if (m) { m.className = "ho-block"; m.textContent = blockWhy; }
+      dlg.querySelectorAll("tr.ho-hl").forEach((t) => t.classList.remove("ho-hl"));
+      const row = dlg.querySelector(!v.z ? "#ho-row-zip" : "#ho-row-vid");
+      if (row) row.classList.add("ho-hl");
+      return;
+    }
     sb.disabled = true;
     let r;
     try { r = await apiPost("/api/handoff/import/start", {}, { quiet: true }); }
