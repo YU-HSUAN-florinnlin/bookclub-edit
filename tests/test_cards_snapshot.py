@@ -24,6 +24,8 @@ AI 建議藍框放在文字框上面、決定按鈕兩顆大的（通過、改�
 每件底部「這一件好了 → 下一件」、「全部照建議通過」降成連結。送出的 API、按鈕動作沒變（按鈕的 id 都在）。
 1025-2：前後 2 秒開關放回卡片上（宇軒 10-25）：先搬到播放器旁又改回，卡片、名字卡多處列的開關位置與 10-16 的快照相同（緊接在「聽這一段」右邊，跟第 5 步一樣）。
 1026-1（#297）：逐筆確認的篩選列右邊補回「全部照建議通過」（宇軒 10-26：老師在逐筆確認找不到）。
+11-27（#308，批次 1127-1）：宇軒同意改第 3 步畫面，快照重產。改了什麼：切開按鈕改名「從打字框內游標處切開」、從「改做法」裡搬到打字框正下方
+（收起時藏著）加常駐說明、沒有打字框的卡沒有這顆；切開成功一律跳視窗；沒放游標的訊息改寫。送出的 API 沒變。
 獨立可跑：.venv/bin/python tests/test_cards_snapshot.py
 """
 
@@ -187,6 +189,60 @@ def test_step3_cards_same_as_before():
     errs = [k for k, v in got.items() if isinstance(v, dict) and "錯誤" in v and isinstance(v["錯誤"], str) and "Error" in v["錯誤"]]
     assert not errs, errs   # 情境本身跑不起來（快照裡也不能有）
     print(f"  {len(want)} 個情境一樣")
+
+
+# 11-27 #308：切開按鈕在打字框正下方、收起「改做法」時藏著、沒有打字框的卡沒有、只有一顆；切開成功一定跳一個視窗列出兩段的字，
+# 之後才問「切在外面的幾秒」
+def test_step3_split_button():
+    if not NODE:
+        print("（沒有 node，略過）")
+        return
+    spec = _scenarios(_items())[0]
+    split = """
+      setup(); rv.cur = "學員段落:T003"; rv.open = true; rvRenderCard();
+      document.getElementById("rv-text").value = "今天先聊到這裡我想休息一下接著換我說一件自己編的小事情給大家聽聽看好嗎";
+      document.getElementById("rv-text").selectionStart = 16;
+      H.api["/api/turns/split"] = {"切在": WHERE, "新段落": ["T003m1"], "切點": 50};
+      const after = H.clone(DATA); const a = after["項目"].find((x) => x.id === "T003");
+      after["項目"].push({...H.clone(a), id: "T003m1", "已確認": false, "建議稿": "接著換我說一件自己編的小事情給大家聽聽看好嗎"});
+      Object.assign(a, {"已確認": false, "建議稿": "今天先聊到這裡我想休息一下<b>"});
+      H.apiGetData["/api/review"] = after;
+      const ask = rvAskNewOutside; rvUseCardCtx(); cv.ctx.askOutside = () => H.log.push(["問外面"]);
+      H.log.length = 0;
+      await H.listeners.filter((x) => x.el.id === "rv-split" && x.type === "click").pop().fn({});
+      return {log: H.log};"""
+    spec["情境"] = [
+        {"名稱": "收起", "程式": """
+          setup(); rv.cur = "學員段落:T003"; rv.open = false; rvRenderCard();
+          const card = document.getElementById("rv-right").innerHTML; const hid = document.getElementById("rv-splitrow").hidden;
+          rvToggleMore(); const opened = document.getElementById("rv-splitrow").hidden;
+          rvToggleMore(); return {card, hid, opened, closed: document.getElementById("rv-splitrow").hidden};"""},
+        {"名稱": "剪掉的", "程式": """
+          setup(); rv.cur = "學員段落:T011"; rv.open = true; rvRenderCard();
+          return {card: document.getElementById("rv-right").innerHTML};"""},
+        {"名稱": "句子之間", "程式": 'const WHERE = "句子之間";' + split},
+        {"名稱": "句子裡面", "程式": 'const WHERE = "一句話裡面";' + split},
+    ]
+    d = Path(tempfile.mkdtemp())
+    (d / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    r = subprocess.run([NODE, str(HARNESS), ",".join(str(WEB / f) for f in STEP3_FILES), str(d / "spec.json")],
+                       capture_output=True, text=True, check=True)
+    got = json.loads(r.stdout)
+    assert all("錯誤" not in v for v in got.values()), got
+    c = got["收起"]
+    assert '</textarea><div class="rv-splitrow" id="rv-splitrow" hidden>' in c["card"]
+    assert c["card"].count('id="rv-split"') == 1 and ">從打字框內游標處切開</button>" in c["card"]
+    assert "先在上面打字框裡，點一下要切開的位置（不是按 Enter），再按這顆按鈕" in c["card"]
+    assert (c["hid"], c["opened"], c["closed"]) == (True, False, True), c
+    assert 'id="rv-split"' not in got["剪掉的"]["card"]
+    for name in ("句子之間", "句子裡面"):
+        log = got[name]["log"]
+        alerts = [x for x in log if x[0] == "alert"]
+        assert len(alerts) == 1, log
+        text = alerts[0][1]
+        assert "前段結尾：…天先聊到這裡我想休息一下<b>\n後段開頭：接著換我說一件自己編的小事情給…" in text, text   # 原樣（視窗用 textContent）
+        assert ("請聽一下前後" in text) == (name == "句子裡面") and ("切點" in text) == (name == "句子裡面"), text
+        assert log.index(alerts[0]) < log.index(["問外面"]), log
 
 
 # 10-15 前後 2 秒開關統一（1015-5）：第 3 步每張卡只有一顆「前後多 2 秒」開關（標題列「聽這一段」旁、名字卡在重念範圍那一列），

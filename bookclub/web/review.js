@@ -764,7 +764,7 @@ function rvRenderCard() {
         <p class="why">${esc(sug["原因"] || "")}</p>
         ${changed ? `<p class="mine">改成：${esc(rvHowLabel(chosen))}</p>` : ""}
       </div>`}
-      <div class="rv-body">${coverNote}${rvBodyHtml(it)}${rvAlignLine(it)}</div>
+      <div class="rv-body">${coverNote}${rvBodyHtml(it, { hidden: !rv.open })}${rvAlignLine(it)}</div>
       ${state ? `<div class="rv-statebox">${state}</div>` : ""}
       <div class="rv-actions rv-decide">
         <button class="primary rv-big" id="rv-pass" data-tip="已通過的再按一次會取消">${rvInCut(it) || it["涵蓋"] ? "✓ 已處理" : it["類型"] === "改成老師" ? "不用處理" : it["已確認"] ? "✓ 已通過（再按取消）" : rvPassCuts(it) ? "通過（這一段會整段剪掉，畫面也剪）" : "通過"}<kbd>Enter</kbd></button>
@@ -835,6 +835,8 @@ function rvToggleMore() {
   rv.open = !rv.open;
   const m = document.getElementById("rv-more");
   if (m) m.hidden = !rv.open;
+  const sr = document.getElementById("rv-splitrow");   // 11-27 #308：打字框下面的切開按鈕跟著「改做法」開合
+  if (sr) sr.hidden = !rv.open;
   const b = document.getElementById("rv-change");
   if (b) b.setAttribute("aria-expanded", String(rv.open));
   if (rv.open && m) { const f = m.querySelector("input, select, textarea"); if (f) f.focus({ preventScroll: true }); }

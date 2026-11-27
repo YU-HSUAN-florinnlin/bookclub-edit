@@ -636,6 +636,8 @@ dialog.rv-confirm button.ghost { background: transparent; color: var(--fg); bord
 .rv-field { margin: 8px 0; }
 .rv-field input:not([type]), .rv-field input[type="text"] { width: 100%; }
 .rv-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rv-splitrow { margin: 6px 0 10px; line-height: 1.5; }
+.rv-splitrow p { margin: 4px 0 0; }
 .rv-choices { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .rv-radio, .rv-check { white-space: nowrap; cursor: pointer; }
 .rv-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 14px; color: var(--muted); }

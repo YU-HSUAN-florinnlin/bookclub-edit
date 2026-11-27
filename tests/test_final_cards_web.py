@@ -533,7 +533,7 @@ def test_page_renders_and_buttons_post_right_things():
     assert "錯誤" not in th, th
     # 10-15 宇軒驗證回饋二：以前選「裡面有老師的聲音」只寫一句「整段改回老師的原聲」、「確定」直接存「說話者：老師」；
     # 改成跟「其他」一樣帶出整個選單（改回老師在選單裡的按鈕當場存，跟第 3 步一樣先問一次），「確定」只記原因
-    assert "整段改回老師的原聲，不重念" not in th["right"] and "從游標處切開" in th["right"]
+    assert "整段改回老師的原聲，不重念" not in th["right"] and "從打字框內游標處切開" in th["right"]
     assert 'id="rv-isteacher"' in th["right"] and 'id="rv-more"' in th["right"] and 'id="rv-text"' in th["right"]
     assert [x[0] for x in th["mid"]] == ["confirm", "POST", "POST"] and th["mid"][1][1] == "/api/turns/save" and th["mid"][1][2]["說話者"] == "老師"
     assert th["mid"][2][1] == "/api/final/edited"
@@ -541,10 +541,16 @@ def test_page_renders_and_buttons_post_right_things():
     assert th["log"][0][2]["選項"] == ["裡面有老師的聲音"] and th["open"] is False
     te = got["老師聲音等於其他"]
     assert "錯誤" not in te, te
-    # 10-16 #225 宇軒：「裡面有老師的聲音」不再等於「其他」——學員段落卡先給「整段改成老師」「從游標處切開」（說明在問號），其他做法收起來
+    # 10-16 #225 宇軒：「裡面有老師的聲音」不再等於「其他」——學員段落卡先給「整段改成老師」「從打字框內游標處切開」（11-27 #308：切開在打字框下、說明常駐），其他做法收起來
     assert te["t"] != te["o"] and te["more"] is True
-    assert ">整段改成老師</button>" in te["t"] and ">從游標處切開</button>" in te["t"] and 'class="fc-other"' in te["t"]
+    assert ">整段改成老師</button>" in te["t"] and ">從打字框內游標處切開</button>" in te["t"] and 'class="fc-other"' in te["t"]
     assert te["t"].count('id="rv-split"') == 1 and te["t"].count('id="rv-isteacher"') == 1
+    # 11-27 #308：兩條路徑都在打字框正下方、各一顆；「裡面有老師的聲音」多一行切開後要做什麼；念錯字那條不放
+    for html in (te["t"], te["o"]):
+        assert re.search(r'</textarea><div class="rv-splitrow" id="rv-splitrow" >', html) and html.count('id="rv-split"') == 1
+        assert "點一下要切開的位置（不是按 Enter）" in html
+    assert "切開後，到老師講的那一段按「整段改成老師」" in te["t"] and "切開後，到老師講的那一段" not in te["o"]
+    assert 'id="rv-split"' not in t1["right"]
     rd2 = got["要重做的卡再開"]
     assert "錯誤" not in rd2, rd2
     assert rd2["f"]["pick"] == "長度或停頓怪" and rd2["f"]["extra"] == "尾巴切太早"          # 帶入上次的原因與補充

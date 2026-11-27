@@ -1052,17 +1052,17 @@ function fcFixBranchHtml(c, it, pick) {
     return `${rvEdgeHtml(it)}<div id="fc-fix-range"></div><p class="rv-meta">改好起點、終點，再按「確定」</p>`;
   }
   // 10-15 宇軒驗證回饋二：「裡面有老師的聲音」不再只做「學員段落整段改老師」，跟「其他」一樣帶出整個第 3 步的「改」選單
-  // （整段是老師：勾「這段其實是老師」；只有一部分：「從游標處切開」再勾）
+  // （整段是老師：勾「這段其實是老師」；只有一部分：「從打字框內游標處切開」再勾）
   if (!can) return fcFixCantHtml(it);   // 裡面有老師的聲音、其他：整個第 3 步的「改」選單
   if (pick === FC_FIX_TEACHER) return fcTeacherHtml(it);
-  return `<div class="rv-body">${rvEdgeHtml(it)}${rvBodyHtml(it)}${rvAlignLine(it)}</div>
+  return `<div class="rv-body">${rvEdgeHtml(it)}${rvBodyHtml(it, {})}${rvAlignLine(it)}</div>
       <div class="rv-actions">${cvToolBtnsHtml(it, true)}</div>
       <div class="rv-more" id="rv-more">${rvMoreHtml(it)}</div>`;
 }
 
 // 10-16 #225 宇軒：「裡面有老師的聲音」照卡片類型給做法（四個選項每種卡都留）；說明收進問號
 const FC_T_TIP_WHOLE = "整段都是老師在講：按這個，這一段改回老師原聲，不重念。";
-const FC_T_TIP_SPLIT = "<ul><li>在上面的字裡，把游標放在老師開始講的第一個字前面</li><li>按「從游標處切開」</li><li>切開後，到老師講的那一段按「整段改成老師」</li></ul>";
+const FC_T_AFTER_SPLIT = "切開後，到老師講的那一段按「整段改成老師」";
 const FC_T_LEAD = {
   "名字": ["這張本來就是老師的聲音", "<ul><li>重念的 AI 聲音不像老師 → 改選「聲音不像、不自然」</li><li>範圍切到別人的話或多切了 → 用下面的重念範圍調整</li><li>其實是學員在講 → 用「改時間」或改選「其他」</li></ul>"],
   "重疊": ["老師的話被處理掉了？", "重疊是老師和學員同時講話。聽到老師的話不見或被學員蓋過：在下面改做法（例如「生成老師聲音」），或用「改時間」調整範圍。"],
@@ -1082,19 +1082,17 @@ function fcTeacherHtml(it) {
   const host = fcTeacherHost(it);
   const s = host || it;
   if (s["類型"] === "學員段落" && !rvInCut(s)) {
-    const more = rvMoreHtml(s).replace('<button class="ghost" id="rv-split">從游標處切開</button>', "");
     const tools = cvToolBtnsHtml(s, true).replace(/<button class="ghost" id="rv-isteacher"[^>]*>[^<]*<\/button>/, "");
     return `${host ? `<p class="rv-meta">這一處在〈學員段落 ${esc(rvFmt(host.start))}〉裡，下面改的是那一段</p>` : ""}
-      <div class="rv-body">${rvBodyHtml(s)}</div>
-      <div class="rv-actions fc-tacts"><button class="ghost" id="rv-isteacher">整段改成老師</button>${helpTip(FC_T_TIP_WHOLE)}
-        <button class="ghost" id="rv-split">從游標處切開</button>${helpTip(FC_T_TIP_SPLIT)}</div>
+      <div class="rv-body">${rvBodyHtml(s, { after: FC_T_AFTER_SPLIT })}</div>
+      <div class="rv-actions fc-tacts"><button class="ghost" id="rv-isteacher">整段改成老師</button>${helpTip(FC_T_TIP_WHOLE)}</div>
       <details class="fc-other"><summary>其他做法</summary>
         <div class="rv-actions">${tools}</div>
-        <div class="rv-more" id="rv-more">${more}</div></details>`;
+        <div class="rv-more" id="rv-more">${rvMoreHtml(s)}</div></details>`;
   }
   const lead = FC_T_LEAD[s["類型"]];
   return `${lead ? `<div class="fc-tlead">${esc(lead[0])}${helpTip(lead[1])}</div>` : ""}
-    <div class="rv-body">${rvEdgeHtml(s)}${rvBodyHtml(s)}${rvAlignLine(s)}</div>
+    <div class="rv-body">${rvEdgeHtml(s)}${rvBodyHtml(s, {})}${rvAlignLine(s)}</div>
       <div class="rv-actions">${cvToolBtnsHtml(s, true)}</div>
       <div class="rv-more" id="rv-more">${rvMoreHtml(s)}</div>`;
 }
