@@ -110,16 +110,22 @@ def diff(before: dict, after: dict) -> list[dict]:
     return out
 
 
+def code_context(workdir: Path, tdata: dict) -> list:
+    """這一集的代號表：變了的話舊紀錄裡的文字可能還是舊代號（「併回切開前」也用）。"""
+    from bookclub import personnames
+
+    return [tdata.get("本名代號") or {},
+            {k: p["代號"] for k, p in (tdata.get("學員") or {}).items() if p.get("代號")},
+            wd.read_json(personnames.decisions_path(workdir), default=None)]
+
+
 def _context(workdir: Path, key: str, changes: list[dict]) -> str:
     """紀錄對應的分析結果與代號：重新分析、換代號之後就不一樣（舊紀錄不能用）。"""
-    from bookclub import personnames, review, studentnames
+    from bookclub import review, studentnames
     from bookclub import turns as turns_mod
 
     kind, _, iid = key.partition(":")
-    tdata = wd.read_json(turns_mod.turns_path(workdir), default={}) or {}
-    ctx: dict = {"代號": [tdata.get("本名代號") or {},
-                        {k: p["代號"] for k, p in (tdata.get("學員") or {}).items() if p.get("代號")},
-                        wd.read_json(personnames.decisions_path(workdir), default=None)]}
+    ctx: dict = {"代號": code_context(workdir, wd.read_json(turns_mod.turns_path(workdir), default={}) or {})}
     if kind == "重疊":
         data = wd.read_json(wd.overlap_path(workdir), default={}) or {}
         ctx["分析"] = next((o for o in data.get("overlaps", []) if review.overlap_id(o) == iid), None)

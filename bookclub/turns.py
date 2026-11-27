@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import subprocess
@@ -801,6 +802,8 @@ def merge_turn(workdir: str | Path, tid: str) -> dict:
         if i == 0:
             raise ValueError("第一段沒有上一段可以合併")
         a, b = ts[i - 1], ts[i]
+        if a["說話者"] == "老師" and b["說話者"] != "老師":   # #312：併進去那些話會照老師原聲留著
+            raise ValueError("上一段是老師，不能併進去：併了之後這一段會照原聲留在成品。")
         if a.get("句尾切點") and not b["句子"] and b.get("手動標記"):
             a.pop("句尾切點")     # 切在一句話裡面、剩下的那半句併回來：那一句又整句是這一段的
         elif b.get("句尾切點"):
@@ -886,8 +889,12 @@ def split_turn(workdir: str | Path, tid: str, at_char: int) -> dict:
     - 游標在一句話裡面（09-30 宇軒：學員的最後一句跟老師的話被轉成同一句）：用逐字稿每個字的時間找出切點，
       前段到切點為止（那一句只留前面的字，記在 `句尾切點`）；那一句剩下的字自己成一段「手動標記」的段落
       （沒有句子，照起訖與校對稿處理）；後面還有句子的話再成一段
-    游標位置是校對稿的位置，先換算回原文（校對稿改過字、換過代號，字數不一樣）。"""
+    游標位置是校對稿的位置，先換算回原文（校對稿改過字、換過代號，字數不一樣）。
+    切之前的整段另外記下來，卡片上可以「併回切開前」（`unsplit.py`，#309）。"""
+    from bookclub import unsplit
+
     workdir = Path(workdir)
+    earlier = unsplit.prune(workdir)   # 切之前還放得回去的紀錄（再切一次要接上去）
     with _lock:
         data = wd.read_json(turns_path(workdir))
         speakers = wd.read_json(wd.speakers_path(workdir))
@@ -895,6 +902,8 @@ def split_turn(workdir: str | Path, tid: str, at_char: int) -> dict:
         ts = data["段落"]
         i = next(k for k, x in enumerate(ts) if x["id"] == tid)
         t = ts[i]
+        orig = copy.deepcopy(t)
+        person = copy.deepcopy(data["學員"].get(t["說話者"]))
         ss = turn_sentences(t, sent)
         raw = "".join(x["text"] for x in ss)
         edited = t.get("校對稿") or ""
@@ -953,7 +962,12 @@ def split_turn(workdir: str | Path, tid: str, at_char: int) -> dict:
             ts.insert(i + n, m)
         _recount_people(data)
         wd.write_json(turns_path(workdir), data)
-        return {"ok": True, "切在": where, "新段落": [m["id"] for m in made], "切點": t["end"]}
+        result = {"ok": True, "切在": where, "新段落": [m["id"] for m in made], "切點": t["end"]}
+    try:
+        unsplit.note(workdir, earlier, orig, person, result["新段落"])
+    except Exception as exc:  # noqa: BLE001 — 紀錄寫不出來不擋切開
+        print(f"⚠️ 併回切開前的紀錄沒寫成：{type(exc).__name__}")
+    return result
 
 
 def set_person_code(workdir: str | Path, person: str, code: str | None) -> dict:

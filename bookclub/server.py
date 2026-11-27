@@ -2305,6 +2305,10 @@ class Handler(BaseHTTPRequestHandler):
                 card, action, group, before = pending
                 return {**payload, "復原": undo.record(self.server.workdir, card, action, group, before)}
             undo.prune(self.server.workdir)
+            from bookclub import unsplit
+
+            if path != "/api/turns/unsplit":
+                unsplit.prune(self.server.workdir)
         except Exception as e:  # noqa: BLE001 — 紀錄寫不出來不擋原本的存檔
             print(f"⚠️ 退回上一步的紀錄沒寫成：{type(e).__name__}")
         return payload
@@ -2475,6 +2479,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _turns.merge_turn(server.workdir, str(body["id"])))
             elif path == "/api/turns/split":
                 self._send_json(200, _turns.split_turn(server.workdir, str(body["id"]), int(body["at"])))
+            elif path == "/api/turns/unsplit":   # #309：併回切開前（`試跑` 只回要確認的事）
+                from bookclub import unsplit
+
+                self._send_json(200, unsplit.merge_back(server.workdir, str(body["id"]), seen=body.get("確認過"),
+                                                        dry_run=body.get("試跑") is True))
             elif path == "/api/turns/person":
                 self._send_json(200, _turns.set_person_code(server.workdir, str(body["學員"]), body.get("代號")))
             else:

@@ -1248,6 +1248,8 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
                       "問老師": bool(t.get("問老師")), "問老師備註": t.get("問老師備註", ""),
                       "內容類型": t.get("內容類型"), "換人依據": t.get("換人依據"), "手動標記": bool(t.get("手動標記")),
                       "學員是猜的": bool(t.get("學員是猜的")), "含本名": has_real_name(draft, words),
+                      # #309／#312：沒有逐字稿句子的段落改成老師會整段拿掉；上一段是老師不放「併進上一段」
+                      "沒有句子": not t.get("句子"), "上一段是老師": k > 0 and turns[k - 1]["說話者"] == "老師",
                       "人工新增": bool(t.get("人工新增")), **_align_info(t),
                       "代號改過": t.get("代號改過"),   # 09-30：epcodes.propagate 改了代號、改回還沒確認的
                       "建議": {"做法": "通過", "原因": why},
@@ -1403,6 +1405,9 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
         from bookclub import undo
 
         undo.annotate(workdir, items, restored, dec)
+        from bookclub import unsplit
+
+        unsplit.annotate(workdir, items)   # 「併回切開前」
     except Exception as exc:  # noqa: BLE001 — 算不出來不擋工作台
         print(f"⚠️ 卡片的改過標示算不出來：{type(exc).__name__}")
 

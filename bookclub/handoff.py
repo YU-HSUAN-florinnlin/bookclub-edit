@@ -1348,10 +1348,11 @@ def import_into(target: Path, zip_path: Path, m: dict, video: Path, *, existing:
     finally:
         if staging.exists() and not staging.is_symlink():
             shutil.rmtree(staging, ignore_errors=True)
-    try:   # #309：換了一份紀錄，帶來的、原本的「退回上一步」都不能用
-        from bookclub import undo
+    try:   # #309：換了一份紀錄，帶來的、原本的「退回上一步」「併回切開前」都不能用
+        from bookclub import undo, unsplit
 
         undo.forget_all(target)
+        unsplit.forget_all(target)
     except OSError:
         pass
     cache = target / "web快取"
