@@ -2311,17 +2311,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post_with_undo(self, path: str, body: dict) -> None:
         self._undo_pending = None
-        self._undo_path = path if path.startswith(STEP3_WRITES) and path not in STEP3_WRITES_OK \
-            and path != "/api/review/undo" else None
-        card = body.get("復原卡") if isinstance(body, dict) else None
-        if card and (path in UNDO_WRITES) and self.server.has_workdir:
-            from bookclub import undo
+        step3 = path.startswith(STEP3_WRITES) and path not in STEP3_WRITES_OK
+        self._undo_path = path if step3 and path != "/api/review/undo" else None
+        if not (step3 or path == "/api/names/mark"):
+            self._route_post_api(path, body)
+            return
+        from bookclub import undo
 
-            with undo.lock:   # 「看之前 → 做 → 看之後」整段鎖住，別的請求的改動才不會算進來
+        # 第 3 步的寫入一個一個來（帶不帶 `復原卡` 都一樣）：別的請求夾在「看之前 → 做 → 看之後」中間，
+        # 它的改動會算進這張卡的紀錄，退回時一起被抹掉。`lock` 是 RLock，退回、記紀錄裡面再拿一次沒關係
+        with undo.lock:
+            card = body.get("復原卡") if isinstance(body, dict) else None
+            if card and path in UNDO_WRITES and self.server.has_workdir:
                 self._undo_pending = (str(card), str(body.get("復原動作") or ""), body.get("復原組"),
                                       undo.snapshot(self.server.workdir))
-                self._route_post_api(path, body)
-        else:
             self._route_post_api(path, body)
 
     def _route_post_api(self, path: str, body: dict) -> None:

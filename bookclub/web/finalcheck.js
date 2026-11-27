@@ -938,7 +938,12 @@ function fcRenderRight() {
   const undoBtn = document.getElementById("fc-undo");
   if (undoBtn) undoBtn.addEventListener("click", fcUndo);
   const undo = document.getElementById("fc-back-undo");   // 10-15 要修改合併（1015-4）：要重做的卡的「取消要重做」放外面
-  if (undo) undo.addEventListener("click", () => fcDecide(c, null, [], "", true));   // 10-15 修正：明說是取消要重做（後端沒有要重做就擋，不會變成取消通過）
+  if (undo) undo.addEventListener("click", async () => {   // 10-15 修正：明說是取消要重做（後端沒有要重做就擋，不會變成取消通過）
+    if (undo.disabled) return;
+    undo.disabled = true;   // 連按第二下會跳錯誤視窗
+    await fcDecide(c, null, [], "", true);
+    undo.disabled = false;
+  });
   document.getElementById("fc-prev").addEventListener("click", () => fcStep(-1));
   document.getElementById("fc-next").addEventListener("click", () => fcStep(1));
   if (open) fcFixBind(c, it);

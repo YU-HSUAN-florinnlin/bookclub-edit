@@ -27,7 +27,7 @@ REVIEW_LISTS = ("刪除段落", "局部消音", "人工重疊", "人工名字")
 OVERLAP_HUMAN = ("做法", "排法", "老師文字", "學員文字", "學員說話者", "老師整句改稿", "老師起訖", "學員起訖", "改過的起訖", "已確認")
 NAME_HUMAN = ("做法", "改稿", "整句起訖", "選的人", "改過的起訖", "tags")
 
-lock = threading.RLock()   # 伺服器：「看之前 → 做動作 → 看之後 → 存紀錄」整段鎖住
+lock = threading.RLock()   # 伺服器：第 3 步的寫入都拿這把（「看之前 → 做動作 → 看之後 → 存紀錄」整段不被插隊）
 
 
 def path(workdir: str | Path) -> Path:
@@ -272,6 +272,11 @@ def undo(workdir: str | Path, key: str) -> dict:
         if rec is None:
             raise ValueError("這張卡沒有可以退回的上一步了（之後又改過，或重新分析過）")
         files = _files(workdir)
+        teacher_again: list[str] = []   # 退回成「老師」的段落裡的句子
+        for c in rec["格"]:
+            old = c["前"] or {}
+            if c["格"][:2] == ["段落", "段落"] and old.get("說話者") == "老師" and (c["後"] or {}).get("說話者") != "老師":
+                teacher_again += old.get("句子") or []
         with turns_mod._lock, review._lock:
             for name, p in files.items():
                 changes = [c for c in rec["格"] if c["格"][0] == name]
@@ -282,6 +287,13 @@ def undo(workdir: str | Path, key: str) -> dict:
                 if name == "段落":
                     turns_mod._recount_people(data)
                 wd.write_json(p, data)
+        if teacher_again:   # 跟「改成老師」一樣補找這段裡老師提到的名字（當學員的期間，名冊的補找沒掃到這段）
+            from bookclub import names
+
+            try:
+                names.append_candidates(workdir, teacher_again)
+            except Exception as exc:  # noqa: BLE001 — 補找失敗不擋退回
+                print(f"⚠️ 退回成老師後補找名字失敗：{type(exc).__name__}")
         drop(workdir, key)
         prune(workdir)
     try:   # 第 5 步「已改，等重做」：改回去之後跟這一版一樣的話拿掉

@@ -105,7 +105,11 @@ function cvUndoInner(it) {
 function cvUndoHtml(it) { return `<div class="rv-undo" id="rv-undo" data-key="${esc(rvKey(it))}">${cvUndoInner(it)}</div>`; }
 function cvBindUndo(it) {
   const box = document.getElementById("rv-undo");
-  if (box) box.addEventListener("click", (e) => { if (e.target && e.target.id === "rv-undo-go") cvUndo(rvKey(it)); });
+  if (box) box.addEventListener("click", (e) => {
+    if (!e.target || e.target.id !== "rv-undo-go" || e.target.disabled) return;
+    e.target.disabled = true;   // 連按第二下會跳「沒有可以退回的上一步」
+    cvUndo(rvKey(it));
+  });
 }
 // 存檔成功：記下這張卡能不能退回，畫面上就地更新（不整張重畫，打字中的游標不會跑掉）
 function cvMarkUndo(key, action, did) {
@@ -126,9 +130,16 @@ async function cvUndo(key) {
   try { await apiPost("/api/review/undo", { "卡": key }); } catch (err) { uiErrorAlert({ title: "沒有成功", message: err.message }); }
   await cvReload();
 }
+// 「這段不要改」會把原片的聲音／畫面留在成品，三種卡都先問一次
+function cvKeepAsk(it) {
+  if (it["類型"] === "重疊") return { title: "這一處不要改？", message: "這一小段的學員原聲會留在成品：學員只是短短附和，或這位學員同意保留原聲才這樣做。" };
+  if (it["類型"] === "局部消音") return { title: "這一段不消音？", message: "原片這一段的聲音會留在成品：確認裡面沒有要拿掉的內容（例如學員的聲音或名字）才這樣做。" };
+  // 「確認＝剪掉」來的（那一段還是學員段落）：不剪之後聲音改成學員重念，只有畫面照原片
+  if (it["來源段落"] && cvItems().some((x) => x["類型"] === "學員段落" && x.id === it["來源段落"])) return { title: "這一段不剪？", message: "原片這一段的畫面會留在成品，聲音改成學員重念。" };
+  return { title: "這一段不剪？", message: "原片這一段的聲音和畫面會留在成品：確認裡面沒有要拿掉的內容（例如學員的聲音、名字或畫面）才這樣做。" };
+}
 async function cvKeep(it) {
-  if (it["類型"] === "重疊" && !(await uiConfirm({ title: "這一處不要改？", ok: "這段不要改", cancel: "先不要",
-    message: "這一小段的學員原聲會留在成品：學員只是短短附和，或這位學員同意保留原聲才這樣做。" }))) return;
+  if (!(await uiConfirm({ ...cvKeepAsk(it), ok: "這段不要改", cancel: "先不要" }))) return;
   try { await cvPost("/api/review/keep", cvUndoable(it, "這段不要改", { "卡": rvKey(it) })); }
   catch (err) { uiErrorAlert({ title: "沒有成功", message: err.message }); return; }
   await cvReload();

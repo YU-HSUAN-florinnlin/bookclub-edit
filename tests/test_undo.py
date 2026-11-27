@@ -11,6 +11,7 @@ import _testtmp  # noqa: F401
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -23,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import fake_workdir  # noqa: E402
 
-from bookclub import assemble, execute, needs, proclog, render, review, server, silentedge, undo  # noqa: E402
+from bookclub import assemble, execute, names, needs, proclog, render, review, server, silentedge, turns, undo  # noqa: E402
 from bookclub import workdir as wd  # noqa: E402
 
 silentedge.hints = lambda *a, **k: {}          # 讀音軌的提醒跟這裡無關（很慢）
@@ -301,6 +302,95 @@ def test_built_cut_then_keep_shows_in_step5():
     needs.sync_cards(x.w)
     assert key in {r["第3步鍵"] for r in needs.redo_cards(needs.load(x.w))}
     x.close()
+
+
+def test_other_write_waits_for_card_write():
+    """審查 M1：改這張卡的途中，另一個請求（切開別段，不帶 `復原卡`）要排隊，不能算進這張卡的紀錄。"""
+    x = World()
+    real, late = turns.save_turn, []
+
+    def split_other():
+        text = next(t for t in wd.read_json(turns.turns_path(x.w))["段落"] if t["id"] == "T005")["校對稿"]
+        x.post("/api/turns/split", {"id": "T005", "at": text.index("。") + 1})
+
+    def slow_save(workdir, tid, fields):   # 「看之前」拍完、還沒寫：這時候另一個請求進來
+        th = threading.Thread(target=split_other)
+        th.start()
+        th.join(1.0)
+        late.append((th, th.is_alive()))
+        return real(workdir, tid, fields)
+
+    turns.save_turn = slow_save
+    try:
+        x.do("學員段落:T003", "改字", "/api/turns/save", {"id": "T003", "校對稿": "我先想到另一件事要補充。"})
+    finally:
+        turns.save_turn = real
+    th, waited = late[0]
+    th.join(10)
+    assert not th.is_alive(), "切開沒做完（鎖卡住了）"
+    assert waited, "切開插進了改字的中間"
+    ids = lambda: [t["id"] for t in wd.read_json(turns.turns_path(x.w))["段落"] if t["id"].startswith("T005")]
+    split = ids()
+    assert len(split) > 1, split
+    rec = json.loads(undo.path(x.w).read_text(encoding="utf-8"))["卡"]["學員段落:T003"]
+    assert not [c["格"] for c in rec["格"] if c["格"][2].startswith("T005")], rec["格"]
+    x.post("/api/review/undo", {"卡": "學員段落:T003"})
+    assert ids() == split, "退回改字把別段的切開抹掉了"
+    x.close()
+
+
+def test_undo_back_to_teacher_rescans_names():
+    """審查 L1：退回成「老師」時比照改成老師補找名字（當學員的期間，名冊補找掃不到這段）。"""
+    x = World()
+    x.post("/api/turns/save", {"id": "T005", "說話者": "老師"})
+    x.do("改成老師:T005", "改說話者", "/api/turns/save", {"id": "T005", "說話者": "學員2"})
+    sents = next(t for t in wd.read_json(turns.turns_path(x.w))["段落"] if t["id"] == "T005")["句子"]
+    got, real = [], names.append_candidates
+    names.append_candidates = lambda w, ids, *a: got.append(list(ids)) or 0
+    try:
+        x.post("/api/review/undo", {"卡": "學員段落:T005"})
+        assert got == [sents], got
+        x.do("學員段落:T003", "改字", "/api/turns/save", {"id": "T003", "校對稿": "換個說法。"})
+        x.post("/api/review/undo", {"卡": "學員段落:T003"})
+        assert got == [sents], "沒有退回成老師的不用補找"
+    finally:
+        names.append_candidates = real
+    x.close()
+
+
+def test_keep_asks_first_and_undo_button_once():
+    """審查 L2、L3（node 直接跑 cards.js 的函式）：三種卡按「這段不要改」都先問、按取消不送；退回按鈕只送一次。"""
+    js = r"""
+const fs = require("fs");
+const asked = [], sent = []; let answer = false, click = null;
+global.uiConfirm = async (o) => { asked.push(o); return answer; };
+global.uiErrorAlert = () => {};
+global.apiPost = async (url) => { sent.push(url); return {}; };
+global.document = { getElementById: () => ({ addEventListener: (_, f) => { click = f; } }) };
+eval(fs.readFileSync(process.argv[1], "utf-8") + `
+rvKey = (x) => x["類型"] + ":" + x.id;
+cvUse({ data: () => ({ "項目": [{ "類型": "學員段落", id: "T1" }] }), reload: async () => {}, post: async (u) => { sent.push(u); return {}; } });
+(async () => {
+  const cards = [{ "類型": "局部消音", id: "M" }, { "類型": "刪除段落", id: "C" }, { "類型": "刪除段落", id: "D", "來源段落": "T1" }, { "類型": "重疊", id: "O" }];
+  for (const it of cards) await cvKeep(it);
+  const refused = sent.length;
+  answer = true; await cvKeep(cards[0]);
+  const kept = sent.slice();
+  sent.length = 0;
+  cvBindUndo(cards[0]);
+  const btn = { id: "rv-undo-go", disabled: false };
+  click({ target: btn }); click({ target: btn });
+  console.log(JSON.stringify({ asked: asked.map((o) => o.message), refused, kept, undo: sent, disabled: btn.disabled }));
+})();`);
+"""
+    out = subprocess.run(["node", "-e", js, str(Path(__file__).resolve().parent.parent / "bookclub" / "web" / "cards.js")],
+                         capture_output=True, text=True, check=True)
+    r = json.loads(out.stdout)
+    mute, cut, from_turn, overlap = r["asked"][:4]
+    assert "聲音會留在成品" in mute and "聲音和畫面會留在成品" in cut, r
+    assert "畫面會留在成品" in from_turn and "學員重念" in from_turn and "原聲會留在成品" in overlap, r
+    assert r["refused"] == 0 and r["kept"] == ["/api/review/keep"], r
+    assert r["undo"] == ["/api/review/undo"] and r["disabled"], r
 
 
 def test_old_workdir_without_file():
