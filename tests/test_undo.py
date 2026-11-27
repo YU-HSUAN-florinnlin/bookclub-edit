@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import fake_workdir  # noqa: E402
 
-from bookclub import assemble, execute, render, review, server, silentedge, undo  # noqa: E402
+from bookclub import assemble, execute, needs, proclog, render, review, server, silentedge, undo  # noqa: E402
 from bookclub import workdir as wd  # noqa: E402
 
 silentedge.hints = lambda *a, **k: {}          # 讀音軌的提醒跟這裡無關（很慢）
@@ -33,9 +33,11 @@ CSV = DATA / "名字排除清單.csv"
 
 
 class World:
-    def __init__(self) -> None:
+    def __init__(self, step5: bool = False) -> None:
         root = Path(tempfile.mkdtemp())
         self.w = fake_workdir.make(root)
+        if step5:
+            fake_workdir.add_step5(root)
         DATA.mkdir(parents=True, exist_ok=True)
         (DATA / "名冊.csv").write_text(fake_workdir.FAKE_ROSTER, encoding="utf-8")
         CSV.write_text("詞,原因,建立日期\n阿花,不是名字,2026-01-01\n", encoding="utf-8")
@@ -260,6 +262,44 @@ def test_stale_records_hidden():
     x.do("名字:2", "改做法", "/api/review/name", {"id": "2", "做法": "整句換掉"})
     undo.forget_all(x.w)
     assert not undo.path(x.w).exists() and "退回" not in x.item("名字:2")
+    x.close()
+
+
+def test_built_cut_then_keep_shows_in_step5():
+    """成品裡剪掉了、改成不要改 → 第 5 步列為要重做；組成沒剪的新版之後又退回成要剪 → 一樣要重做。"""
+    x = World(step5=True)
+    key = "刪除段落:S1"
+
+    def redo() -> set:
+        needs.sync_cards(x.w)
+        return {r["第3步鍵"] for r in needs.redo_list(x.w)}
+
+    def card() -> dict:
+        with urllib.request.urlopen(x.base + "/api/final") as r:
+            return next((c for c in json.loads(r.read())["卡片"] if c.get("第3步鍵") == key), None)
+
+    assert key not in redo()
+    x.do(key, "這段不要改", "/api/review/keep", {"卡": key})
+    assert key in redo()
+    c = card()
+    assert c["狀態"] == "已改，等重做" and not c["刪掉了"] and not c["不能修改"], c
+    x.post("/api/review/undo", {"卡": key})
+    assert key not in redo() and card()["狀態"] != "已改，等重做"
+
+    x.do(key, "這段不要改", "/api/review/keep", {"卡": key})
+    needs.sync_cards(x.w)
+    log = proclog.load(x.w)   # 假裝重新組裝過一版（沒剪這一段）
+    log["紀錄"] = [r for r in log["紀錄"] if not (r["原片"][0] < 3.6 and r["類型"] != "停格")]
+    log["產生時間"] = "2099-01-01T00:00:00"
+    log.pop("版本號", None)
+    st = needs.load(x.w)
+    needs.build_version(st, x.w, log, needs._index(x.w), "2099-01-01T00:00:01")
+    needs.save(x.w, st)
+    st = needs.load(x.w)
+    assert key not in {r["第3步鍵"] for r in needs.redo_cards(st)}
+    x.post("/api/review/undo", {"卡": key})
+    needs.sync_cards(x.w)
+    assert key in {r["第3步鍵"] for r in needs.redo_cards(needs.load(x.w))}
     x.close()
 
 

@@ -831,7 +831,7 @@ def build_version(st: Store, workdir: Path, log: dict, index: dict, now: str, *,
     done = sorted((c for c in prints if old.get(c) != prints[c]), key=_card_num)
     methods = sorted({Path(p).stem.rsplit("_", 1)[-1] for p in products or []})
     others = {k: _sound_print(c) for k, c in st.cards.items()
-              if k not in prints and c["狀態"] == ALIVE and c["類型"] in STEP3_TYPES}
+              if k not in prints and (c["狀態"] == ALIVE or c.get("不改")) and c["類型"] in STEP3_TYPES}   # #309：不剪／不消音的也記
     row = {"版本號": n, "時間": log.get("產生時間"), "處理紀錄產生時間": log.get("產生時間"), "來源": log.get("來源"),
            "範圍": log.get("範圍"), "標記": _log_tag(log), "輸出做法": methods,
            "以哪一版為基礎": base or (prev["版本號"] if prev else None),
