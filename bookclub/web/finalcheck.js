@@ -446,7 +446,7 @@ function fcOld() { return !!(fc.data && fc.data["看的是舊版"]); }
 // 10-16 #225 宇軒：「通過」變灰時，旁邊問號寫原因
 function fcPassOffText(c) {
   if (c && c["這一版沒處理到"]) return "這張是上一版確認的，這一版沒改到這裡，不用再判斷。";
-  if (c && c["狀態"] === FC_ST.EDITED) return `這張改過了，要回第 4 步按「更新成品」做出新的一版，才能看、才能確認。${fc.undo && fc.undo.card === c.id ? "按錯了：在卡片上方按「復原」。" : (fcItemOf(c) || {})["併回"] ? "切錯了：在卡片上方按「併回切開前」。" : "按錯了：在卡片上方按「退回上一步」。"}`;
+  if (c && c["狀態"] === FC_ST.EDITED) return `這張改過了，要回第 4 步按「更新成品」做出新的一版，才能看、才能確認。${fc.undo && fc.undo.card === c.id ? "按錯了：在卡片上方按「復原」。" : (fcItemOf(c) || {})["併回"] ? "切錯了：在卡片上方併回去。" : "按錯了：在卡片上方按「退回上一步」。"}`;
   return "這張還沒做進成品，回第 4 步按「更新成品」做出新的一版後才能看。";
 }
 function fcCanJudge(c) {

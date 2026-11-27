@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import _testtmp  # noqa: F401
 
+import json
 import sys
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -72,6 +74,22 @@ def test_split_then_back():
         assert plan(x) == before_plan
         assert "併回" not in x.item("學員段落:T003") and not unsplit.valid(x.w)
         x.close()
+
+
+def test_step5_cards_same_after_back():
+    # 第 5 步：切開後那張卡「已改，等重做」，併回之後卡片與狀態跟沒切過一樣
+    x = World(step5=True)
+
+    def cards() -> dict:
+        with urllib.request.urlopen(x.base + "/api/final") as r:
+            return {c["第3步鍵"]: c["狀態"] for c in json.load(r)["卡片"] if c["第3步鍵"]}
+
+    before = cards()
+    split(x, "T005")
+    assert cards() != before
+    back(x, "T005")
+    assert cards() == before
+    x.close()
 
 
 def test_front_became_teacher_then_back_from_rear():
