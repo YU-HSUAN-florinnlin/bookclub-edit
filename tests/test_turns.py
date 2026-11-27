@@ -155,7 +155,7 @@ def test_split_mid_sentence_then_merge_back_in_order():
 
 
 def test_split_inside_a_sentence_and_teacher_item():
-    """09-30 宇軒：學員的最後一句跟老師的話被轉成同一句 → 從游標處切開要切得了；
+    """09-30 宇軒：學員的最後一句跟老師的話被轉成同一句 → 從打字框內游標處切開要切得了；
     後面那半句（沒有逐字稿句子）改成老師時，變成一筆「老師這一段用 AI 聲音重念」。"""
     import os
 

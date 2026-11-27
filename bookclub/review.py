@@ -2177,7 +2177,7 @@ def manual_edit(workdir: str | Path, fields: dict) -> dict:
                     and min(t["end"], al["end"]) - max(t["start"], al["start"]) > 0.2), None)
         if hit:   # 跟學員段落疊在一起的話，組裝時學員重念會蓋掉這一筆，先擋下來
             raise ValueError(f"這段時間跟 {hit['說話者']} 的段落（{wd.fmt_time(hit['start'])}–{wd.fmt_time(hit['end'])}）疊在一起。"
-                             "先把那一段的結尾改早（改時間），或在那一段用「從游標處切開」把老師的話切出來，再按「這段其實是老師」。")
+                             "先把那一段的結尾改早（改時間），或在那一段用「從打字框內游標處切開」把老師的話切出來，再按「這段其實是老師」。")
         new_id, kind = add_teacher_item(workdir, al["start"], al["end"], info=info), "名字"
     else:
         new_id = _manual_student(workdir, iid, al, info, fields)

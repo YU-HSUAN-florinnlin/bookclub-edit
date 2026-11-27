@@ -777,7 +777,7 @@ def final_check(workdir: str | Path) -> dict:
             f"〈{nm}〉的聲音特徵有不少像老師（{v['句數']} 句裡 {v['老師句數']} 句、約 {v['老師秒']:.0f} 秒，"
             f"占 {v['比例'] * 100:.0f}%）" + ("；這一段已經確認過" if t.get("已確認") else "")
             + "。請聽一下：是老師在講話，到第 3 步按「這段其實是老師」，否則老師的話會被當成學員、用替代聲音重念",
-            name=nm, card=k, todo=f"到第 3 步〈{nm}〉按「這段其實是老師」（只有一部分是老師：先用「改做法」→「從游標處切開」）；聽過確定是學員就不用改")
+            name=nm, card=k, todo=f"到第 3 步〈{nm}〉按「這段其實是老師」（只有一部分是老師：先用「改做法」→「從打字框內游標處切開」）；聽過確定是學員就不用改")
         look[-1]["聲紋老師"] = v
     covered = review.covered_overlaps(workdir, dec, turns) if turns else []
     gen_s = sum(g["slot"][1] - g["slot"][0] for g in plan["生成"]) + sum(it["slot_s"] for it in items)
