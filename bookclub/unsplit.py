@@ -198,20 +198,12 @@ def changes(workdir: Path, rec: dict, tdata: dict) -> dict:
 
 
 def annotate(workdir: str | Path, items: list[dict]) -> None:
-    """切出來的段落卡加 `併回`：{剛：切開後還沒改過, 後段：不是切出來的第一段（這種卡不放「併進上一段」）}。就地改。"""
+    """切出來的段落卡加 `併回`：{後段：不是切出來的第一段（這種卡不放「併進上一段」）}。就地改。"""
     workdir = Path(workdir)
-    tdata = _turns(workdir)
-    records = valid(workdir, tdata)
-    if not records:
-        return
+    records = valid(workdir)
     for it in items:
-        if it["類型"] not in ("學員段落", "改成老師"):
-            continue
-        rec = _find(records, it["id"])
-        if rec is None:
-            continue
-        ch = changes(workdir, rec, tdata)
-        it["併回"] = {"剛": not (ch["蓋掉"] or ch["留著"]), "後段": any(it["id"] in r["片"][1:] for r in records)}
+        if it["類型"] in ("學員段落", "改成老師") and _find(records, it["id"]):
+            it["併回"] = {"後段": any(it["id"] in r["片"][1:] for r in records)}
 
 
 def merge_back(workdir: str | Path, tid: str, *, seen: list | None = None, dry_run: bool = False) -> dict:

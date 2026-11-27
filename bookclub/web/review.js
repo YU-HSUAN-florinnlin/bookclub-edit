@@ -740,7 +740,7 @@ function rvRenderCard() {
   const all = rvItems();
   const idx = all.findIndex((x) => rvKey(x) === rv.cur);
   const state = it["類型"] === "名字" && it["老師整段"] && rvNotName(it) ? `<span class="rv-state ok">✓ 不用改：這一段保留老師原聲（再按一次取消）</span>`
-    : it["類型"] === "名字" && rvNotName(it) ? `<span class="rv-state ok">✓ 不是名字，照原音保留${helpTip("抓錯了、這裡沒有人名。這個寫法以後不會再被抓成名字；再按一次「不是名字，不用改」取消。")}</span>`   // 10-16 #225：說明收進問號
+    : it["類型"] === "名字" && rvNotName(it) ? `<span class="rv-state ok">✓ 不是名字（以後也不抓），照原音保留${helpTip("抓錯了、這裡沒有人名。這個寫法以後每一集都不會再被抓成名字；再按一次「不是名字（以後也不抓）」取消。")}</span>`   // 10-16 #225：說明收進問號
     : rvInCut(it) ? `<span class="rv-state ok">✓ 這段會剪掉${it["剪掉的片段"] ? "" : helpTip("聲音和畫面都拿掉。要保留這一段：到蓋住這裡的那一筆「剪掉」按「這段不要改」。")}</span>${it["剪掉的片段"] && !it["退回"] ? ` <button class="ghost small" id="rv-uncut">取消剪掉（還原這一段）</button>` : ""}`
     : it["涵蓋"] ? `<span class="rv-state ok">✓ 已由〈${esc(it["涵蓋"]["名稱"])}〉涵蓋：這一處會跟著那一筆整段換掉，不用另外選</span> <button class="ghost small" id="rv-gocover">跳到那一筆</button>`
     : it["不用處理"] ? `<span class="rv-state skip">不用處理：${esc(it["不用處理"])}</span>`
@@ -772,7 +772,7 @@ function rvRenderCard() {
         ${rvChip(it)}${cvTagsHtml(it)}${it["人工新增"] ? `<span class="rv-tag">人工新增</span>` : ""}${it["代號改過"] ? `<span class="rv-tag warn">代號改過，請再看一次</span>` : ""}
         <span class="rv-when"${idText ? ` title="${esc(`編號 ${idText}（跟 AI 助手溝通用）`)}"` : ""}>${esc(when)}</span>${rvPlayOnlyHtml(it)}
       </header>
-      ${cvUndoHtml(it)}
+      ${cvUndoHtml(it)}${cvUnsplitHtml(it)}
       ${rvInCut(it) ? "" : `<div class="rv-sug">
         <p class="what">AI 建議：${esc(rvSuggestText(it))}</p>
         <p class="why">${esc(sug["原因"] || "")}</p>
@@ -873,6 +873,12 @@ function rvRefreshSug() {   // 改了做法：只更新建議框下面的「改�
     mine.textContent = `改成：${rvHowLabel(chosen)}`;
   } else if (mine) mine.remove();
   rvRenderList();
+}
+
+// #309：幾段一起改成老師時，裡面有沒有逐字稿句子的段落（那種改了退不回）
+function rvLooseNote(match) {
+  const n = cvItems().filter((t) => t["類型"] === "學員段落" && t["沒有句子"] && match(t)).length;
+  return n ? `\n\n其中 ${n} 段沒有逐字稿句子。${CV_NO_WAY_BACK}` : "";
 }
 
 async function rvPass() {
@@ -1520,7 +1526,7 @@ function rvBindPrep(root) {
   root.querySelectorAll(".rv-real").forEach((el) => el.addEventListener("change", async () => {
     const tname = (rv.data["學員資料"] || {})["老師名稱"] || "老師";
     if (el.value === tname && !(await uiConfirm({ title: `${el.dataset.person} 其實是${tname}？`, danger: true, ok: `全部改成${tname}`, cancel: "先不要",
-      message: `這一位的段落會全部改成${tname}（不重念），並補找裡面老師提到的名字。\n只有幾段是${tname}的話，改用下面「其他」→「拆開／有幾段其實是老師」。` }))) { el.value = ""; return; }
+      message: `這一位的段落會全部改成${tname}（不重念），並補找裡面老師提到的名字。\n只有幾段是${tname}的話，改用下面「其他」→「拆開／有幾段其實是老師」。${rvLooseNote((t) => t["說話者"] === el.dataset.person)}` }))) { el.value = ""; return; }
     const res = await apiPost("/api/turns/realname", { "學員": el.dataset.person, "本名": el.value || null });
     if (res["補找到的老師名字"]) uiToast(`補找到 ${res["補找到的老師名字"]} 個老師提到的名字，已經加進清單。`);
     await reload();
@@ -1610,7 +1616,7 @@ function rvBindPrep(root) {
     const ids = [...root.querySelectorAll(".rv-splitck:checked")].map((x) => x.value);
     if (!ids.length) { uiAlert({ title: "先勾段落", message: "先勾其實是老師在講話的段落" }); return; }
     if (!(await uiConfirm({ title: `把勾的 ${ids.length} 段改成老師？`, danger: true, ok: `${ids.length} 段改成老師`, cancel: "先不要",
-      message: "改了之後這幾段不會重念，也會補找裡面老師提到的名字。" }))) return;
+      message: `改了之後這幾段不會重念，也會補找裡面老師提到的名字。${rvLooseNote((t) => ids.includes(t.id))}` }))) return;
     const res = await apiPost("/api/turns/reassign", { ids, "說話者": "老師" });
     if (res["補找到的老師名字"]) uiToast(`補找到 ${res["補找到的老師名字"]} 個老師提到的名字，已經加進清單。`);
     rv.splitOpen = null;

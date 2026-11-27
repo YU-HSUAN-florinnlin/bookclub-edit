@@ -1227,8 +1227,8 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
                 items.append({"類型": "改成老師", "id": t["id"], "序": k + 1, "start": t["start"], "end": t["end"],
                               "原文": t.get("原文", ""), "校對稿": t.get("校對稿", ""), "說話者": "老師",
                               "已確認": False, "人工新增": bool(t.get("人工新增")), **_align_info(t),
-                              "建議": {"做法": "保留老師原聲", "原因": "你把這一段改成老師：照原聲留著。要改回學員、改時間、"
-                                                            "或改成老師重念，在「改做法」裡選"},
+                              "建議": {"做法": "保留老師原聲", "原因": "你把這一段改成老師：照原聲留著。要改回學員按「改回學員」；"
+                                                            "也可以改時間、改成老師重念"},
                               "不用處理": "改成老師（原聲），不用處理"})
             continue
         draft, changes = (t["校對稿"], []) if t["已確認"] else replace_real_names(t["校對稿"], table)

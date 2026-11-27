@@ -61,7 +61,7 @@ def test_split_then_back():
         made = split(x, "T003", between)
         assert len(made) == made_n, made
         for tid in ["T003", *made]:
-            assert x.item(f"學員段落:{tid}")["併回"]["剛"], tid
+            assert x.item(f"學員段落:{tid}")["併回"], tid
         assert x.item("學員段落:T003")["併回"]["後段"] is False
         assert x.item(f"學員段落:{made[-1]}")["併回"]["後段"] is True
         ask = x.post("/api/turns/unsplit", {"id": made[-1], "試跑": True})
@@ -80,7 +80,7 @@ def test_front_became_teacher_then_back_from_rear():
     made = split(x, "T003")
     x.post("/api/turns/save", {"id": "T003", "說話者": "老師"})
     it = x.item("改成老師:T003")
-    assert it["併回"] == {"剛": False, "後段": False}
+    assert it["併回"] == {"後段": False}
     ask = x.post("/api/turns/unsplit", {"id": made[0], "試跑": True})
     assert any("改成老師" in c for c in ask["蓋掉"]) and not ask["老師"], ask
     x.post("/api/turns/unsplit", {"id": made[0]}, ok=False)   # 沒確認過：不做
@@ -130,7 +130,7 @@ def test_split_again():
     assert len(unsplit.valid(x.w)) == 2
     back(x, second[0])                  # 先併回裡面那一次
     assert segs(x) == after_first
-    assert x.item(f"學員段落:{first[0]}")["併回"]["剛"], "外層回到再切之前"
+    assert x.post("/api/turns/unsplit", {"id": first[0], "試跑": True})["要確認"] == [], "外層回到再切之前"
     split(x, first[0])
     ask = x.post("/api/turns/unsplit", {"id": "T003", "試跑": True})   # 直接併回外層：全部放回
     assert any("又切開過" in c for c in ask["蓋掉"]), ask

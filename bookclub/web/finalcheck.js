@@ -341,11 +341,15 @@ const FC_CARD_CTX = {
   toggleMore: () => fcOpenFix(FC_FIX_FULL.includes(fc.fix.pick) ? fc.fix.pick : FC_FIX_OTHER),
   rerender: () => fcRenderRight(),
   beforeUndo: () => { fc.nextData = null; },
-  noteUndo: (u) => { fc.undo = { ...u, card: fc.cur, ver: (fc.data || {})["目前版本"] }; },   // 10-16 #225：「復原」記下原本的樣子（離開這張卡就不見）
+  noteUndo: (u) => { fc.undo = u ? { ...u, card: fc.cur, ver: (fc.data || {})["目前版本"] } : null; },   // 10-16 #225：「復原」記下原本的樣子（離開這張卡就不見）
 };
 
 // 10-16 #225 宇軒：第 5 步按錯了可以「復原」——第 3 步改回按之前的樣子，再拿掉「已改，等重做」（內容跟這一版一樣才拿）
-const FC_UNDO_LABEL = { teacher: "把這段改成老師", split: "切開這一段", who: "改說話者" };
+// #309：切開的退回改走第 3 步同一套「併回切開前」（`cvUnsplitHtml`），這裡只剩改成老師、改說話者
+const FC_UNDO_LABEL = { teacher: "把這段改成老師", who: "改說話者" };
+function fcUnsplitHtml(c) {
+  return !fcOld() && !(fc.data && fc.data["AI執行中"]) ? cvUnsplitHtml(fcItemOf(c)) : "";
+}
 function fcUndoHtml(c) {
   const u = fc.undo;
   // 換了卡（點清單、影片播過去自動換、換版本…）或換了版本（重做出新的一版）：「復原」就不見（審查建議 2）
@@ -363,10 +367,7 @@ async function fcUndo() {
   const btn = document.getElementById("fc-undo");
   if (btn) { btn.disabled = true; btn.textContent = "復原中…"; }
   try {
-    // 切開：照新段落原本的順序一段一段併回（倒著併會留下「句尾切點」，審查必修 1）
-    if (u.kind === "split") for (const id of (u.made || [])) await apiPost("/api/turns/merge", { id });
-    // 切開沒動說話者：不送（送了會記成「說話者是人改的」）
-    await apiPost("/api/turns/save", { id: u.id, "校對稿": u.text, "已確認": u.ok, ...(u.kind === "split" ? {} : { "說話者": u.who }) });
+    await apiPost("/api/turns/save", { id: u.id, "校對稿": u.text, "已確認": u.ok, "說話者": u.who });
     const r = await apiPost("/api/final/unedited", { "鍵": `學員段落:${u.id}` }, { quiet: true });
     if (r && r["頁面"]) fc.nextData = { data: r["頁面"], at: Date.now() };
     fc.undo = null;
@@ -445,7 +446,7 @@ function fcOld() { return !!(fc.data && fc.data["看的是舊版"]); }
 // 10-16 #225 宇軒：「通過」變灰時，旁邊問號寫原因
 function fcPassOffText(c) {
   if (c && c["這一版沒處理到"]) return "這張是上一版確認的，這一版沒改到這裡，不用再判斷。";
-  if (c && c["狀態"] === FC_ST.EDITED) return `這張改過了，要回第 4 步按「更新成品」做出新的一版，才能看、才能確認。${fc.undo && fc.undo.card === c.id ? "按錯了：在卡片上方按「復原」。" : "按錯了：在卡片上方按「退回上一步」。"}`;
+  if (c && c["狀態"] === FC_ST.EDITED) return `這張改過了，要回第 4 步按「更新成品」做出新的一版，才能看、才能確認。${fc.undo && fc.undo.card === c.id ? "按錯了：在卡片上方按「復原」。" : (fcItemOf(c) || {})["併回"] ? "切錯了：在卡片上方按「併回切開前」。" : "按錯了：在卡片上方按「退回上一步」。"}`;
   return "這張還沒做進成品，回第 4 步按「更新成品」做出新的一版後才能看。";
 }
 function fcCanJudge(c) {
@@ -915,7 +916,7 @@ function fcRenderRight() {
       <div class="fc-nav"><button class="ghost small" id="fc-prev" aria-label="上一張">〈 上一張</button>
         <span class="rv-count">第 ${idx + 1}／${list.length} 張</span><button class="ghost small" id="fc-next" aria-label="下一張">下一張 〉</button></div>
       <header>${fcChip(c, it)}${when ? `<span class="rv-when">${esc(when)}</span>` : ""}${outWhen ? `<span class="rv-meta fc-outwhen">${esc(outWhen)}</span>` : ""}${c["編號"] ? `<span class="idtag" title="跟 AI 助手溝通用的編號">#${esc(String(c["編號"]))}</span>` : ""}</header>
-      ${fcUndoHtml(c)}
+      ${fcUndoHtml(c)}${fcUnsplitHtml(c)}
       <div class="rv-statebox" id="fc-statebox">${fcStateBoxHtml(c)}</div>
       ${bodyShown ? "" : fcCardTextHtml(c, it)}
       <div class="rv-row fc-ab">
