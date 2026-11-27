@@ -2269,7 +2269,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _import_profile_bytes(raw))
                 return
             body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
-            self._route_post_api(path, body)
+            self._post_with_undo(path, body)
         except SecurityError as e:
             self._send_json(403, {"error": str(e)})
         except NoProject as e:
@@ -2309,7 +2309,7 @@ class Handler(BaseHTTPRequestHandler):
             print(f"⚠️ 退回上一步的紀錄沒寫成：{type(e).__name__}")
         return payload
 
-    def _route_post_api(self, path: str, body: dict) -> None:
+    def _post_with_undo(self, path: str, body: dict) -> None:
         self._undo_pending = None
         self._undo_path = path if path.startswith(STEP3_WRITES) and path not in STEP3_WRITES_OK \
             and path != "/api/review/undo" else None
@@ -2320,11 +2320,11 @@ class Handler(BaseHTTPRequestHandler):
             with undo.lock:   # 「看之前 → 做 → 看之後」整段鎖住，別的請求的改動才不會算進來
                 self._undo_pending = (str(card), str(body.get("復原動作") or ""), body.get("復原組"),
                                       undo.snapshot(self.server.workdir))
-                self._route_post(path, body)
+                self._route_post_api(path, body)
         else:
-            self._route_post(path, body)
+            self._route_post_api(path, body)
 
-    def _route_post(self, path: str, body: dict) -> None:
+    def _route_post_api(self, path: str, body: dict) -> None:
         server = self.server
         # 1015-8 第 3 段（32 號設計 §5.2）：伺服器一層擋——已結案（含清理中）所有會寫這個工作區的 API 一律 409
         if _server_closed(server) and not closed_post_allowed(path, body):
