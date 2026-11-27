@@ -1233,7 +1233,7 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
             continue
         draft, changes = (t["校對稿"], []) if t["已確認"] else replace_real_names(t["校對稿"], table)
         keep = voices.get(t["說話者"]) == "保留原聲"
-        why = "逐字稿沒錯字就按通過"   # 10-16 #225：原本「逐字稿看過、沒有錯字就通過（成品會照這份文字重念）」跟建議那一行重複
+        why = "逐字稿沒錯字就按確認"   # 10-16 #225：原本「逐字稿看過、沒有錯字就通過（成品會照這份文字重念）」跟建議那一行重複
         if changes:   # 10-17 #247：拿掉的名字（沒有代號）寫白話「『小安』拿掉了」，不再出現「換成代號：；」的空冒號
             codes = sorted({c["換成"] for c in changes if c["換成"]})
             gone = list(dict.fromkeys(c["原字"] for c in changes if not c["換成"]))
@@ -1252,6 +1252,9 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
                       "代號改過": t.get("代號改過"),   # 09-30：epcodes.propagate 改了代號、改回還沒確認的
                       "建議": {"做法": "通過", "原因": why},
                       "短句保留": bool(t.get("短句保留")),
+                      # #309：跟預設不一樣（改過字、說話者、短句做法）
+                      "改過": not t.get("人工新增") and bool(t.get("說話者是人改的") or t.get("短句保留")
+                                                       or t["校對稿"] not in (t["原文"], replace_real_names(t["原文"], table)[0])),
                       "不用處理": "保留原聲，不用校對逐字稿" if keep else skip_reason(t["start"], t["end"])})
         tv = turnvoice.turn_voice(t, sents, sent_by_id)   # 10-04 #127：聲音多半是老師 → 卡片上提醒（不擋通過）
         if tv and tv["多半是老師"]:
@@ -1396,6 +1399,12 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
             it["段落外"] = outside[it["id"]]
     items.sort(key=lambda x: (x["start"], x["類型"]))
     restored.sort(key=lambda x: x["start"])
+    try:   # #309：改過／不改的標示、能不能「照 AI 建議」「退回上一步」
+        from bookclub import undo
+
+        undo.annotate(workdir, items, restored, dec)
+    except Exception as exc:  # noqa: BLE001 — 算不出來不擋工作台
+        print(f"⚠️ 卡片的改過標示算不出來：{type(exc).__name__}")
 
     # 09-30：每位要重念的學員用哪個聲線（依男女輪流配；網頁載入不估基頻，性別不知道的寫「開始生成時自動配」）
     try:
@@ -1628,7 +1637,7 @@ def bulk_summary(passed: int, left: list[tuple[dict, str]]) -> dict:
     for _it, why in left:
         count[why] = count.get(why, 0) + 1
     kinds = [{"原因": k, "說明": text, "筆數": count[k]} for k, text in BULK_SKIP if count.get(k)]
-    text = f"通過了 {passed} 張"
+    text = f"確認了 {passed} 張"
     if left:
         text += f"，還有 {len(left)} 張要看：" + "；".join(f"{x['說明']} {x['筆數']} 張" for x in kinds)
         text += "。這些不擋「開始 AI 修改」，沒看的照目前的設定做"
@@ -1861,7 +1870,7 @@ def save_name(workdir: str | Path, cid: str, fields: dict) -> dict:
                     break
         if stuck:
             undo("已確認")
-            raise ValueError(f"這一筆還不能通過：{stuck['原因']}。先在卡片上把「老師 AI 聲音要重念的句子」改好（名字寫成代號），"
+            raise ValueError(f"這一筆還不能確認：{stuck['原因']}。先在卡片上把「老師 AI 聲音要重念的句子」改好（名字寫成代號），"
                              "或在「改做法」選直接消音。不處理的話，成品會照原聲念出名字。")
     added = removed = False
     for k in synced:   # 10-03 補修：同一張卡的每一筆各自把抓到的字加進／拿出排除清單
@@ -1945,7 +1954,7 @@ def save_overlap(workdir: str | Path, oid: str, fields: dict) -> dict:
                 dec = load_decisions(workdir)
                 dec["重疊"].setdefault(str(oid), {})["已確認"] = False
                 _save_decisions(workdir, dec)
-            raise ValueError(f"這一處還不能通過：{why}")
+            raise ValueError(f"這一處還不能確認：{why}")
     return {"ok": True, "id": oid, "決定": d}
 
 

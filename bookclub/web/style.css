@@ -628,6 +628,9 @@ dialog.rv-confirm button.ghost { background: transparent; color: var(--fg); bord
 .rv-sug .why { font-size: 14px; margin-top: 3px; opacity: .9; }
 .rv-sug .mine { margin-top: 8px; font-weight: 600; color: var(--fg); }
 .rv-statebox { margin: -4px 0 10px; font-size: 14px; }
+/* #309：「退回上一步」那一行固定留高度，出現、消失時按鈕不跳位置 */
+.rv-undo { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: 14px; color: var(--warn); }
+.rv-now { margin: 4px 0; min-height: 1.4em; }
 .rv-state.ok { color: var(--rv-stu); font-weight: 600; }
 .rv-state.skip { color: var(--muted); }
 .rv-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

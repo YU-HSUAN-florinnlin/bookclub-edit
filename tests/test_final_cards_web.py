@@ -5,7 +5,9 @@
 - 整頁：用真的後端算出來的 `/api/final`（tests/test_needs.py 的假工作區），在 node 的假瀏覽器（tests/web_harness.js）
   畫第 5 步，按通過／退回（選原因）／改（第 3 步卡片元件、存檔後記「已改」）／新增「不確定」／重做這幾張，比送出去的 API
 - 提示文字：§6.8 拿掉的那幾句、§8 拿掉的按鈕都不在
-網頁不開瀏覽器；畫面行為要人實際點過（見 CHANGELOG）。獨立可跑：.venv/bin/python tests/test_final_cards_web.py
+網頁不開瀏覽器；畫面行為要人實際點過（見 CHANGELOG）。
+11-27（#309）：宇軒定案改畫面字——「通過／已通過」改「確認／已確認」（資料值不變）、按鈕不寫「（再按取消）」、
+「取消要重做」併進卡片上方的「退回上一步」（送出的 API 不變）。獨立可跑：.venv/bin/python tests/test_final_cards_web.py
 """
 
 from __future__ import annotations
@@ -105,7 +107,7 @@ def test_card_label_and_reason():
         fcCardLabel({"狀態": "通過", "沿用自": 2}), fcCardLabel({"狀態": "還沒看", "要人聽": true, "第幾版": 3}),
         fcCardLabel({"狀態": "退回", "舊紀錄": true}), fcCardLabel({"狀態": "已改，等重做"}), fcCardLabel({"狀態": "還沒生成"}),
         fcReasonText({"選項": ["念錯字", "其他"], "補充": "第二句"}), fcReasonText({"選項": [], "補充": "舊的一句"}), fcReasonText(null)]));""")
-    assert got[0] == {"text": "通過 ✓", "cls": "ok", "small": ["沿用第 2 版"]}
+    assert got[0] == {"text": "已確認 ✓", "cls": "ok", "small": ["沿用第 2 版"]}
     assert got[1] == {"text": "還沒看", "cls": "todo", "small": ["請仔細聽", "第 3 版"]}
     # 10-15 要修改合併（1015-4）：退回、已改，等重做對老師一律寫「要重做」（已改的小字「已改」）
     assert got[2] == {"text": "要重做", "cls": "back", "small": ["舊紀錄"]}
@@ -136,7 +138,7 @@ def test_review_fixes_pure():
     assert got["lab"] == [["連帶"], ["在第 3 步改過"]]
     assert got["redo"] == [{"show": True, "n": 2}, {"show": True, "n": 0}, {"show": False, "n": 0}, {"show": False, "n": 0}]
     assert got["st"] == ["1 張要重做", "全部看完了"]
-    assert got["grp"] == {"還沒看": ["a"], "要重做": ["b", "d", "f"], "已通過": ["c", "e"]}, got["grp"]
+    assert got["grp"] == {"還沒看": ["a"], "要重做": ["b", "d", "f"], "已確認": ["c", "e"]}, got["grp"]
     assert got["note"] == [True, True, True, False, False, False]
 
 
@@ -209,7 +211,7 @@ def test_tabs_step_and_next():
     x = got["cross"]
     assert ["名字", ["b", "o", "n", "p"]] in x["tabs"] and ["學員段落", ["a", "d", "q"]] in x["tabs"] and x["tabs"][0][1][-2:] == ["p", "q"]
     assert all(t[0] != "還沒看完" for t in x["tabs"])
-    # 上面：還沒看／退回／已改／還沒生成＋這一版沒做這張（上一版沒通過）＋跨版本，照原片時間（沒有原片時間的 c 排最後）；下面：通過＋已通過（沿用上一版）
+    # 上面：還沒看／退回／已改／還沒生成＋這一版沒做這張（上一版沒通過）＋跨版本，照原片時間（沒有原片時間的 c 排最後）；下面：通過＋已確認（沿用上一版）
     assert x["todo"] == ["q", "n", "p", "d", "b", "e", "c"] and x["passed"] == ["o", "a"]
     assert x["stepEnd"] == ["a", "q"]                      # 到尾、到頭停住
     assert x["stepJoin"] == ["o", "c"]                     # 上面最後一張 → 下面第一張；下面第一張 → 上面最後一張
@@ -566,9 +568,9 @@ def test_page_renders_and_buttons_post_right_things():
     assert sq["state"] == "已改，等重做"
     ps = got["通過不跳"]
     assert "錯誤" not in ps, ps
-    assert ps["cur"] is True and "✓ 已通過（再按取消）" in ps["right"] and 'aria-pressed="true"' in ps["right"]
+    assert ps["cur"] is True and "✓ 已確認" in ps["right"] and 'aria-pressed="true"' in ps["right"]
     assert re.search(rf'data-id="{re.escape(ps["id"])}" class="cur done', ps["lower"]) and "fc-ok" in ps["tl"]
-    assert ps["cur2"] is True and ps["log"][-1][2]["結果"] is None and "✓ 已通過" not in ps["right2"] and ">通過<kbd>" in ps["right2"]
+    assert ps["cur2"] is True and ps["log"][-1][2]["結果"] is None and "✓ 已確認" not in ps["right2"] and ">確認<kbd>" in ps["right2"]
     assert "取消要重做" not in ps["log"][-1][2]   # 取消通過不帶「取消要重做」
     for k in ("right", "right2"):   # 10-15 修正：換成後端回傳的卡之後照樣找得到第 3 步卡片（小標、那一行字不變）
         assert 'class="rv-chip name"' in ps[k] and "fc-ov" not in ps[k] and "剛剛Amy分享得很好" in ps[k], ps[k][:800]
@@ -593,7 +595,7 @@ def test_page_renders_and_buttons_post_right_things():
     assert "聲音不像、不自然" not in nv["opts"] and nv["opts"] == ["念錯字", "長度或停頓怪", "裡面有老師的聲音", "其他"]
     assert "這一張重做只會重新放一次，聲音不會變；要改內容請選下面其他項" in nv["right"]
     un = got["取消要重做"]
-    assert "取消要重做" in un["right"] and ">要重做<" in un["right"] and "原因：第二格念錯" in un["right"]
+    assert "已標成要重做" in un["right"] and "退回上一步" in un["right"] and ">要重做<" in un["right"] and "原因：第二格念錯" in un["right"]
     assert un["log"][0][1] == "/api/final/card" and un["log"][0][2]["結果"] is None and un["log"][0][2]["取消要重做"] is True
     u = got["新增不確定"]
     assert "我不確定是哪一種，先記下來" in u["io"]
@@ -716,13 +718,13 @@ def test_versions_pure():
     assert "0-97" not in got["menu"] and "0-97" in got["dev"]   # 範圍標記只有開發者看得到
     assert "以這一版為基礎再組裝" in got["dev"] and "以這一版為基礎再組裝" not in got["devNew"]
     # 10-15 宇軒驗證回饋三：「這一版沒處理到」改標＋小字；之前沒通過過的（舊版畫面）標「這一版沒做這張」
-    # 10-15 宇軒驗證回饋四：改成「已通過（沿用上一版）」、跟「通過 ✓」同一個綠色系（cls ok）
-    assert got["lab"] == got["labPass"] == {"text": "已通過（沿用上一版）", "cls": "ok", "small": ["這版沒改到這裡，不用再看"]}
+    # 10-15 宇軒驗證回饋四：改成「已確認（沿用上一版）」、跟「已確認 ✓」同一個綠色系（cls ok）
+    assert got["lab"] == got["labPass"] == {"text": "已確認（沿用上一版）", "cls": "ok", "small": ["這版沒改到這裡，不用再看"]}
     assert got["labNone"] == {"text": "這一版沒做這張", "cls": "made", "small": ["這一版的成品沒有處理這一張"]}
     assert got["prev"] == {"video": None, "audio": "/api/final/vclip?版本=2&start=68.00&end=77.00"} and got["noPrev"] is None
     assert got["crossNow"]["audio"].startswith("/api/final/vclip?版本=1&") and got["crossNow"]["video"] is None
     assert got["crossOrig"]["video"] is None and got["crossOrig"]["audio"].startswith("/api/audio?")
-    assert got["todo"] == ["b"]                                # 已通過（沿用上一版）的不在「還要確認的」
+    assert got["todo"] == ["b"]                                # 已確認（沿用上一版）的不在「還要確認的」
     assert got["judge"] == [True, True, False, False]          # 10-15 宇軒驗證回饋六：fcCanReturn 拿掉（要修改所有卡都能按）
     # 第 4 步：範圍「從／到」、「只重新組裝」只有開發者設定才畫（31 號設計 §5.3）
     body = _fn(APPJS, "renderExecuteBody")
@@ -753,7 +755,7 @@ def test_version_page_renders():
         {"名稱": "最新", "程式": """
           await renderFinal();
           const t5 = DATA["跨版本卡片"].find((c) => c["第3步鍵"] === "學員段落:T005");
-          const lowerT = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("已通過"); const lowerP = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("還沒看");
+          const lowerT = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("已確認"); const lowerP = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("還沒看");
           H.listeners.length = 0; H.log.length = 0; fcSelect(t5.id, false);
           const right = document.getElementById("fc-right").innerHTML;
           await last("fc-fix");   // 10-15 宇軒驗證回饋六：跨版本卡「要修改」也能按、打得開
@@ -785,12 +787,12 @@ def test_version_page_renders():
     assert "上一版還沒看的" not in v["lower"]
     top_part, low_part = v["lower"], v["lowerP"]
     assert 'class="fc-vtag">第 1 版</small>' in top_part and "fc-vtag" not in low_part
-    assert "已通過（沿用上一版）" in low_part and "已通過（沿用上一版）" not in top_part and "這一版沒處理到" not in v["lower"] + v["lowerP"]
-    # 10-15 宇軒驗證回饋四／五：「已通過（沿用上一版）」的列 done＋綠色標籤 fc-tag-ok；文字刷淡用 fc-faded-ok（標籤不淡），不是整列 fc-faded
-    row = re.search(r'<li data-id="[^"]*" class="([^"]*)">(?:(?!</li>).)*已通過（沿用上一版）', v["lowerP"], re.S)
+    assert "已確認（沿用上一版）" in low_part and "已確認（沿用上一版）" not in top_part and "這一版沒處理到" not in v["lower"] + v["lowerP"]
+    # 10-15 宇軒驗證回饋四／五：「已確認（沿用上一版）」的列 done＋綠色標籤 fc-tag-ok；文字刷淡用 fc-faded-ok（標籤不淡），不是整列 fc-faded
+    row = re.search(r'<li data-id="[^"]*" class="([^"]*)">(?:(?!</li>).)*已確認（沿用上一版）', v["lowerP"], re.S)
     assert row and "done" in row.group(1) and "fc-faded-ok" in row.group(1) and " fc-faded " not in row.group(1) + " "
-    assert re.search(r'fc-tag-ok"[^>]*>已通過（沿用上一版）', v["lowerP"])
-    # 最新版上「已通過（沿用上一版）」的卡：「要修改」可以按、通過不行；確定 → 記原因（退回＋選項）
+    assert re.search(r'fc-tag-ok"[^>]*>已確認（沿用上一版）', v["lowerP"])
+    # 最新版上「已確認（沿用上一版）」的卡：「要修改」可以按、通過不行；確定 → 記原因（退回＋選項）
     o = got["範圍外"]
     assert "錯誤" not in o, o
     assert re.search(r'id="fc-pass"[^>]*disabled', o["before"]) and not re.search(r'id="fc-fix"[^>]*disabled', o["before"])
@@ -942,7 +944,7 @@ def test_every_tab_every_version_renders():
 # ---------- 10-15 宇軒驗證回饋六（1015-6）：所有卡都能按「要修改」、兩個清單互換、上一張／下一張走兩個清單 ----------
 
 def _shape_6() -> dict:
-    """照 8799 第 3 版的樣子：這一版自己做的卡 0 張、「已通過（沿用上一版）」10 張、跨版本（第 2 版還沒看）40 張。"""
+    """照 8799 第 3 版的樣子：這一版自己做的卡 0 張、「已確認（沿用上一版）」10 張、跨版本（第 2 版還沒看）40 張。"""
     latest = _version_data()
     out = next(c for c in latest["卡片"] if c.get("這一版沒處理到"))
     cx = next(c for c in latest["跨版本卡片"] if c.get("第3步鍵") == "學員段落:T005")
@@ -964,7 +966,7 @@ def test_feedback6_fix_lists_and_nav():
     got = _run_page([
         {"名稱": "畫面", "程式": """
           await renderFinal();
-          const lower = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("已通過"); const lowerP = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("還沒看");
+          const lower = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("已確認"); const lowerP = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("還沒看");
           const rights = [];
           for (const id of ["X00", "X39", "P00", "P09"]) { fcSelect(id, false); rights.push(document.getElementById("fc-right").innerHTML); }
           return {lower, lowerP, rights, top: contentEl.innerHTML};"""},
@@ -1003,7 +1005,7 @@ def test_feedback6_fix_lists_and_nav():
     assert top_ids == [f"X{i:02d}" for i in range(40)] and low_ids == [f"P{i:02d}" for i in range(10)]
     assert top_part.count('class="fc-vtag">第 2 版</small>') == 40 and "fc-vtag" not in low_part
     assert 'data-tab="還沒看完"' not in v["lower"] and "這一頁都看完了" not in v["lower"]
-    assert re.search(r'data-sf="還沒看">還沒看 <span>40</span>', v["lower"]) and re.search(r'data-sf="已通過">已通過 <span>10</span>', v["lower"])   # 含跨版本卡
+    assert re.search(r'data-sf="還沒看">還沒看 <span>40</span>', v["lower"]) and re.search(r'data-sf="已確認">已確認 <span>10</span>', v["lower"])   # 含跨版本卡
     assert "全部（50）" in v["lower"]
     # 3. 跨版本卡按「要修改」→ 聲音不像 → 確定：退回＋選項＋版本 2（後端記在卡片的等重做，見 tests/test_versions.py）
     x = got["跨版本要修改"]
@@ -1045,7 +1047,7 @@ def test_feedback6_done_line_and_gone_tab():
     d["跨版本卡片"] = d["跨版本卡片"][:3]
     d["跨版本卡片"][1]["要人聽"] = True
     sc = """%s LS.store["fc-tab"] = "還沒看完"; LS.store["fc-only-look"] = ONLY;
-          await renderFinal(); const lower = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("已通過"); const lowerP = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("還沒看");
+          await renderFinal(); const lower = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("已確認"); const lowerP = document.getElementById("fc-lower").innerHTML; fcSetStatusFilter("還沒看");
           return {lower, lowerP, lower2: document.getElementById("fc-lower").innerHTML, tab: fcTab()};"""
     got = _run_page([{"名稱": "篩", "程式": "const ONLY = '1';" + sc % _LS.replace("\n", " ")}], data=d)["篩"]
     assert got["tab"] == "全部" and "只看要仔細聽的（1 張）" in got["lower"]
@@ -1053,7 +1055,7 @@ def test_feedback6_done_line_and_gone_tab():
     assert re.findall(r'<li data-id="([^"]+)"', top_part) == ["X01"] and len(re.findall(r'<li data-id=', low_part)) == 10
     d["跨版本卡片"] = []
     got = _run_page([{"名稱": "完", "程式": "const ONLY = '0';" + sc % _LS.replace("\n", " ")}], data=d)["完"]
-    assert "這一頁都看完了" in got["lower2"] and 'data-sf="已通過"' in got["lower2"] and "fc-passed" in got["lowerP"]
+    assert "這一頁都看完了" in got["lower2"] and 'data-sf="已確認"' in got["lower2"] and "fc-passed" in got["lowerP"]
 
 
 # ---------- 10-15 總檢查修正（1015-7）：頂端張數、預設黃底、只看要仔細聽的、取消要重做、刪掉的卡、舊版小字、退路 ----------
@@ -1141,7 +1143,7 @@ def test_1015_7_page():
     assert "沒有要仔細聽的卡片（取消勾選就看得到全部）" in b["lower"]
     u = got["取消要重做"]
     assert "錯誤" not in u, u
-    assert 'id="fc-back-undo"' in u["right"] and "取消要重做" in u["right"]
+    assert 'id="fc-back-undo"' in u["right"] and "退回上一步" in u["right"]
     # B4：等重做那條路的卡取消要重做：結果 null、不帶版本（後端清掉等重做）
     assert u["log"] == [["POST", "/api/final/card", {"id": "P03", "結果": None, "選項": [], "補充": "", "取消要重做": True}]], u["log"]
     r = got["刪掉的卡"]["right"]
@@ -1240,7 +1242,7 @@ def test_original_text_survives_decide_with_real_backend_reply():
     assert re.search(r"原本：</span>([^<]+)<", u["before"]).group(1) == re.search(r"原本：</span>([^<]+)<", u["after"]).group(1)
     p = got["通過再取消"]
     assert "錯誤" not in p, p
-    assert "✓ 已通過（再按取消）" in p["a"] and ">通過<kbd>" in p["b"]
+    assert "✓ 已確認" in p["a"] and ">確認<kbd>" in p["b"]
     assert [x[2]["結果"] for x in p["log"]] == ["通過", None] and all("取消要重做" not in x[2] for x in p["log"])
     for k in ("a", "b"):
         assert "原本：" in p[k] and "找不到原句" not in p[k], p[k][:800]
@@ -1296,7 +1298,7 @@ def test_1025_3_menu_state_card_and_filters():
     assert m["exp"] == ["/api/final/export"] and m["closedAfter"] is True, m
     a = got["全過"]
     assert "全部看完了" in a["st"] and 'id="fc-export"' in a["st"] and "輸出成品" in a["st"] and "fc-go4" not in a["st"]
-    assert 'data-sf="已通過">已通過' in a["bar"] and 'class="on" data-sf="已通過"' in a["bar"]   # 沒有還沒看的：第一次畫停在已通過
+    assert 'data-sf="已確認">已確認' in a["bar"] and 'class="on" data-sf="已確認"' in a["bar"]   # 沒有還沒看的：第一次畫停在已通過
     t = _run_page([{"名稱": "沒看完", "程式": 'await renderFinal(); return {st: document.getElementById("fc-status").innerHTML, right: document.getElementById("fc-right").innerHTML};'}], data=todo)["沒看完"]
     assert "還有 1 張沒看" in t["st"] and "fc-export" not in t["st"] and "fc-go4" not in t["st"]    # 只有一句，不放大按鈕
     r = t["right"]   # 換張搬到卡片頂端，底部只剩通過／要修改

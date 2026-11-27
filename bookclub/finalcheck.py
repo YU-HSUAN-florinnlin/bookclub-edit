@@ -281,7 +281,7 @@ def status(log: dict | None, check: dict, total: float | None = None) -> dict:
     if not log:
         why.append("還沒有處理紀錄（第 4 步還沒組裝）")
     if passed < len(recs):
-        why.append(f"還有 {len(recs) - passed} 筆沒通過")
+        why.append(f"還有 {len(recs) - passed} 筆還沒確認")
     if un_ok < len(un):
         why.append(f"還有 {len(un) - un_ok} 處沒登記的變動沒確認沒問題")
     if redo:
@@ -1024,9 +1024,9 @@ UNCHANGED_KINDS = (
     ("重疊不用改", "聲音重疊：選了「不用改」", "要處理就在這張卡片換做法"),
     ("名字略過", "老師講到名字：標成「不是名字」或「是地名」", "其實是名字的話，把標記拿掉"),
     ("學員名字略過", "保留原聲的學員講到名字：標成「不是名字」或「是地名」", "其實是名字的話，把標記拿掉"),
-    ("不剪", "建議剪掉：選了「不剪」", "要剪掉：在「設定」的「已還原的」救回"),
-    ("剪掉還原", "手動剪掉、後來還原的", "要剪掉：在「設定」的「已還原的」救回"),
-    ("消音還原", "手動消音、後來還原的", "要消音：在「設定」的「已還原的」救回"),
+    ("不剪", "建議剪掉：選了「不剪」", "要剪掉：回第 3 步，在這張卡片按「退回上一步」，或在「改做法」選剪掉"),
+    ("剪掉還原", "手動剪掉、後來還原的", "要剪掉：回第 3 步，在這張卡片按「退回上一步」，或在「改做法」按「改回剪掉」"),
+    ("消音還原", "手動消音、後來還原的", "要消音：回第 3 步，在這張卡片按「退回上一步」，或在「改做法」按「改回消音」"),
     ("段落外老師", "段落外面那幾秒：答「老師的話，不用處理」", "答錯了：在這張學員段落卡片的「切在段落外面的這幾秒」改答案"),
     ("人名不處理", "名字清單：選「不用處理」或「不是名字」", "要換成代號：在「開始前 4 件事」的 ③ 改"),
 )
@@ -1484,7 +1484,7 @@ def decide_record(workdir: str | Path, key: str, result: str | None, reason: str
     retime（10-01 2-4）：退回時在這裡改了時間範圍 → 記在這一筆的 `改範圍`（{名稱, 原本, 改成, 第3步, 重做, 時間}），
     第 4 步的退回清單照這個寫「按開始執行只重做這一筆」。範圍本身已經存在第 3 步的地方（`/api/review/manual`、`/api/review/name`）。"""
     if result not in (PASS, REDO, None):
-        raise ValueError("只能選：通過、退回重做")
+        raise ValueError("只能選：確認、退回重做")
     if result == REDO and not str(reason).strip():
         raise ValueError("退回重做要寫原因（AI 重做時才知道要改什麼）")
     workdir = Path(workdir)
@@ -1523,7 +1523,7 @@ def decide_many(workdir: str | Path, keys: list[str], result: str | None, reason
     通過／取消時，那一筆如果還有別張（還在清單上的）卡退回著，就不改（拿掉這張卡的原因、照樣退回），回傳 `跳過{鍵: [那幾張卡]}`。
     舊檔沒記 `各卡原因` 的（舊工具寫的、升級前的）照以前：誰按都直接改。owner 沒給＝以前的做法。"""
     if result not in (PASS, REDO, None):
-        raise ValueError("只能選：通過、退回重做")
+        raise ValueError("只能選：確認、退回重做")
     if result == REDO and not str(reason).strip():
         raise ValueError("退回重做要寫原因")
     workdir = Path(workdir)
@@ -1731,7 +1731,7 @@ def export_gaps(st: dict) -> dict:
     if st["看過比例"] < 1.0:
         why.append(f"整片還沒看完（看過 {pct}%）")
     if left:
-        why.append(f"還有 {left} 筆沒通過" + (f"（其中 {st['逐筆']['退回']} 筆是退回重做、還沒重做）" if st["逐筆"]["退回"] else ""))
+        why.append(f"還有 {left} 筆還沒確認" + (f"（其中 {st['逐筆']['退回']} 筆是退回重做、還沒重做）" if st["逐筆"]["退回"] else ""))
     if un:
         why.append(f"還有 {un} 處沒登記的變動沒確認")
     if st.get("退回數") and not st["逐筆"]["退回"]:
@@ -1757,7 +1757,7 @@ def export_blocks(log: dict | None, check: dict, product: str | None, old_produc
     block, names, others, note = [], [], [], []
     manual = [r for r in recs if r.get("類型") == "名字要人處理" and items.get(record_key(r), {}).get("結果") != PASS]
     if manual:
-        names.append(f"還有 {len(manual)} 處名字程式沒處理、原片沒動（名字還在原聲裡，成品會念出本名），清單裡還沒按通過")
+        names.append(f"還有 {len(manual)} 處名字程式沒處理、原片沒動（名字還在原聲裡，成品會念出本名），清單裡還沒按確認")
     privacy = 0
     for x in redo_items(log, check):
         if any(str(k).startswith(PRIVACY_PREFIXES) for k in x.get("覆核項目") or []):
@@ -1796,7 +1796,7 @@ def export_final(workdir: str | Path, confirm: bool = False) -> dict:
     10-08 宇軒：輸出可以做很多次（片頭片尾、前面的步驟可能選錯，要重新設定再輸出）。每次產生一支新的、檔名帶時間，
     不蓋掉舊的；`輸出成品` 記最新一次，`輸出紀錄` 記每一次（含當時選的片頭片尾，這一版只記錄、還沒接上）。
     10-08 宇軒放寬：沒全部通過、沒看完也可以輸出，但要確認——還沒達標又沒帶 `confirm` 時不輸出，回傳
-    {要確認: True, 還差: export_gaps}；帶 `confirm` 就照目前的狀態輸出，輸出紀錄記下當時看過幾 %、幾筆沒通過、幾處變動沒確認。
+    {要確認: True, 還差: export_gaps}；帶 `confirm` 就照目前的狀態輸出，輸出紀錄記下當時看過幾 %、幾筆還沒確認、幾處變動沒確認。
     還沒有處理紀錄或成品影片照樣不能輸出；標字版、舊成品（10-13 bug 一）確認了也不能輸出（`export_blocks` 的擋下）。
     10-08 宇軒（流程簡化）：名字不再擋——程式處理不了的名字沒按通過、名字／重疊退回沒重做、第 5 步「需留意」有名字的，
     都要確認（確認視窗紅字列出），確認了就輸出。第 4 步正在重做時也要確認（輸出的是重做前的版本；第 4 步換成品檔是先寫暫存檔再換名，不會拿到半支）。"""

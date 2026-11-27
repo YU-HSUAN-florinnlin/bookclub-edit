@@ -516,7 +516,7 @@ def _apply_sync(st: Store, items: list[dict], restored: list[dict], deleted: set
         c = match.get(i)
         if c is None:
             src = SRC_STEP3 if it.get("人工新增") else src_new
-            c = st.new_card({**f, "來源": src, "狀態": status}, now)
+            c = st.new_card({**f, "來源": src, "狀態": status, **({"不改": True} if status == REMOVED else {})}, now)
             used.add(c["卡號"])
             st.log(now, c["卡號"], step, "建立", None, {"類型": f["類型"], "第3步鍵": f["第3步鍵"], "原片": f["原片"],
                                                        "來源": src, "決定指紋": f["第3步決定指紋"]})
@@ -529,6 +529,13 @@ def _apply_sync(st: Store, items: list[dict], restored: list[dict], deleted: set
                         st.log(now, k2, step, "拆出一張", None, {"到": c["卡號"]})
             continue
         changed = False
+        # #309：第 3 步選「不剪／不消音」的卡，狀態照舊記「刪掉」，另外記 `不改`（第 5 步還看得到、改得回來）
+        if bool(c.get("不改")) != (status == REMOVED):
+            if status == REMOVED:
+                c["不改"] = True
+            else:
+                c.pop("不改", None)
+            changed = True
         if c["第3步鍵"] != f["第3步鍵"]:
             st.log(now, c["卡號"], step, "改鍵", c["第3步鍵"], f["第3步鍵"])
             changed = True
@@ -557,6 +564,8 @@ def _apply_sync(st: Store, items: list[dict], restored: list[dict], deleted: set
             continue
         if c.get("第3步鍵") in deleted:
             new, to = REMOVED, []
+            if c.pop("不改", None):   # 還原過、之後整筆刪掉：就是刪掉
+                c["更新時間"] = now
         elif c["類型"] == "學員段落" and _sent_set(c):
             mine = _sent_set(c)
             hits = [o for o in alive_turns if mine & _sent_set(o)]
@@ -1073,7 +1082,7 @@ def decide_version(workdir: str | Path, n: int, card: str, result: str | None, o
     （`mark_outside_redo`），那一版的狀態列不動；回傳那一列（沒有列＝空的）。畫面由 `finalcards.decide` 分流，一般不會走到這裡。"""
     w = Path(workdir)
     if result not in (PASSED, RETURNED, None):
-        raise ValueError("只能選：通過、退回")
+        raise ValueError("只能選：確認、退回")
     if result == RETURNED:
         mark_outside_redo(w, card, options, extra)
         return dict(load(w).states.get((card, int(n))) or {})
@@ -1641,9 +1650,10 @@ def redo_cards(st: Store, log: dict | None = None, hist: list | None = None,
     for k in sorted(st.cards, key=_card_num):
         c = st.cards[k]
         pend = c.get("等重做") or {}
-        if c["狀態"] != ALIVE and not pend:
-            continue
         row = st.states.get((k, vn)) if vn else None
+        undone = kept_after_build(c, row)
+        if c["狀態"] != ALIVE and not pend and not undone:
+            continue
         why, how = None, None
         if row and row.get("狀態") == RETURNED:
             why, how = row.get("退回原因") or {"選項": [], "補充": ""}, REDO_RETURNED
@@ -1677,12 +1687,19 @@ def redo_cards(st: Store, log: dict | None = None, hist: list | None = None,
                 how = REDO_EDITED   # 生成程式會重新生成它的句子（#228）
             elif log_now and c.get("類型") in ASSEMBLE_TYPES and not by_card.get(k) and _range_moved(c, v, row, log):
                 how = REDO_EDITED   # 組裝類：範圍跟這一版實際組裝用的不一樣（#228）
+        if how is None and undone:
+            how = REDO_EDITED   # #309：成品裡剪掉／消音了、現在改成不剪／不消音
         if how is None:
             continue
         out.append({"卡號": k, "編號": _card_num(k), "類型": c.get("類型"), "第3步鍵": c.get("第3步鍵"),
                     "原片": c.get("原片"), "起因": how, "原因": why})
     out.sort(key=lambda x: ((x["原片"] or [None])[0] if (x["原片"] or [None])[0] is not None else 1e18, x["編號"]))
     return out
+
+
+def kept_after_build(card: dict, row: dict | None) -> bool:
+    """#309：這張卡現在選「不剪／不消音」，但這一版成品做進了它（要按「更新成品」，成品才會變）。"""
+    return bool(card.get("不改") and card["狀態"] == REMOVED and card.get("類型") in ASSEMBLE_TYPES and row and row.get("紀錄鍵"))
 
 
 def _stale_or_empty(w: Path, v: dict | None = None) -> set:

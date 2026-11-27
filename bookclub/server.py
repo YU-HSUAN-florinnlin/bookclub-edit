@@ -225,6 +225,9 @@ class Busy(Exception):
 
 # 第 4 步跑的時候擋掉的寫入（第 3 步覆核工作台的存檔）；計時、匯出不算修改
 STEP3_WRITES = ("/api/review/", "/api/turns/", "/api/people/", "/api/codes/", "/api/students/")
+# #309：帶 `復原卡` 時會記「退回上一步」的寫入
+UNDO_WRITES = tuple(f"/api/review/{x}" for x in ("name", "stuname", "overlap", "cut", "mute", "cutsuggest", "manual",
+                                                  "shrink", "keep", "ai")) + ("/api/turns/save",)
 STEP3_WRITES_OK = ("/api/review/time", "/api/people/rescan/seen")   # 10-16 #234：通知看過歸零，第 4 步執行中也要能記
 
 
@@ -2007,6 +2010,8 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- 共用：送 JSON、送檔案 ----------
 
     def _send_json(self, status: int, payload: dict) -> None:
+        if self.command == "POST":
+            payload = self._undo_note(status, payload)
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -2286,7 +2291,40 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             self._send_json(500, {"error": f"{type(e).__name__}：{e}", "意外": True})
 
+    def _undo_note(self, status: int, payload: dict) -> dict:
+        """#309：回應送出前把「退回上一步」的紀錄寫好（網頁接著讀得到）；第 3 步其他的寫入之後，對不上的舊紀錄丟掉。"""
+        pending, self._undo_pending = getattr(self, "_undo_pending", None), None
+        path = getattr(self, "_undo_path", None)
+        self._undo_path = None
+        if status != 200 or path is None or not self.server.has_workdir:
+            return payload
+        from bookclub import undo
+
+        try:
+            if pending:
+                card, action, group, before = pending
+                return {**payload, "復原": undo.record(self.server.workdir, card, action, group, before)}
+            undo.prune(self.server.workdir)
+        except Exception as e:  # noqa: BLE001 — 紀錄寫不出來不擋原本的存檔
+            print(f"⚠️ 退回上一步的紀錄沒寫成：{type(e).__name__}")
+        return payload
+
     def _route_post_api(self, path: str, body: dict) -> None:
+        self._undo_pending = None
+        self._undo_path = path if path.startswith(STEP3_WRITES) and path not in STEP3_WRITES_OK \
+            and path != "/api/review/undo" else None
+        card = body.get("復原卡") if isinstance(body, dict) else None
+        if card and (path in UNDO_WRITES) and self.server.has_workdir:
+            from bookclub import undo
+
+            with undo.lock:   # 「看之前 → 做 → 看之後」整段鎖住，別的請求的改動才不會算進來
+                self._undo_pending = (str(card), str(body.get("復原動作") or ""), body.get("復原組"),
+                                      undo.snapshot(self.server.workdir))
+                self._route_post(path, body)
+        else:
+            self._route_post(path, body)
+
+    def _route_post(self, path: str, body: dict) -> None:
         server = self.server
         # 1015-8 第 3 段（32 號設計 §5.2）：伺服器一層擋——已結案（含清理中）所有會寫這個工作區的 API 一律 409
         if _server_closed(server) and not closed_post_allowed(path, body):
@@ -2498,6 +2536,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, rv.set_prep(server.workdir, str(body["項目"]), bool(body.get("完成", True))))
             elif path == "/api/review/cutsuggest":
                 self._send_json(200, rv.decide_cut_suggestion(server.workdir, str(body["id"]), str(body["決定"])))
+            elif path in ("/api/review/keep", "/api/review/ai", "/api/review/undo"):   # #309
+                from bookclub import undo
+
+                act = {"keep": undo.keep_original, "ai": undo.back_to_ai, "undo": undo.undo}[path.rsplit("/", 1)[1]]
+                self._send_json(200, act(server.workdir, str(body["卡"])))
             elif path == "/api/review/time":
                 self._send_json(200, rv.add_time(server.workdir, float(body.get("秒數", 0))))
             else:
@@ -2532,10 +2575,16 @@ class Handler(BaseHTTPRequestHandler):
 
                 ver = body.get("版本")   # 10-15 第5步2.0 第3段：在第幾版上按的（舊版、跨版本卡）
                 # 10-15 總檢查修正（1015-7）：`取消要重做: true`＝畫面明說是「取消要重做」（不是取消通過）；沒給照卡片判斷
-                self._send_json(200, finalcards.decide(w, str(body["id"]), body.get("結果"), body.get("選項") or [],
-                                                       str(body.get("補充", "")),
-                                                       version=ver if isinstance(ver, int) and not isinstance(ver, bool) else None,
-                                                       cancel_redo=body.get("取消要重做") is True))
+                done = finalcards.decide(w, str(body["id"]), body.get("結果"), body.get("選項") or [],
+                                         str(body.get("補充", "")),
+                                         version=ver if isinstance(ver, int) and not isinstance(ver, bool) else None,
+                                         cancel_redo=body.get("取消要重做") is True)
+                key = ((done or {}).get("卡片") or {}).get("第3步鍵")
+                if key and body.get("結果") == "通過":   # #309：確認過了，這張卡更早的「上一步」不再提供
+                    from bookclub import undo
+
+                    undo.drop(w, key)
+                self._send_json(200, done)
             elif path == "/api/final/edited":   # 10-15：第 5 步按「改」改過 → 那張卡「已改，等重做」
                 from bookclub import finalcards
 

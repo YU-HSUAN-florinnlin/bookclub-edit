@@ -26,6 +26,10 @@ AI 建議藍框放在文字框上面、決定按鈕兩顆大的（通過、改�
 1026-1（#297）：逐筆確認的篩選列右邊補回「全部照建議通過」（宇軒 10-26：老師在逐筆確認找不到）。
 11-27（#308，批次 1127-1）：宇軒同意改第 3 步畫面，快照重產。改了什麼：切開按鈕改名「從打字框內游標處切開」、從「改做法」裡搬到打字框正下方
 （收起時藏著）加常駐說明、沒有打字框的卡沒有這顆；切開成功一律跳視窗；沒放游標的訊息改寫。送出的 API 沒變。
+11-27（#309，批次 1127-2）：宇軒定案改第 3 步畫面，快照重產。改了什麼：畫面字樣「通過」改「確認」；按鈕不寫「（再按取消）」；
+卡片多一行「退回上一步」的位置、標籤「已改過／不改」、「目前做法」；剪掉、消音、重疊、建議刪除段落多「這段不要改」，
+改過的卡多「照 AI 建議」；「還原（不剪／不消音）」拿掉（改回只在沒有退回可用時出現）；清單多「我改過的」。
+送出的 API 多帶 `復原卡`、`復原動作`、`復原組`（做的事沒變）。
 獨立可跑：.venv/bin/python tests/test_cards_snapshot.py
 """
 
@@ -35,6 +39,7 @@ import _testtmp  # noqa: F401
 
 import copy
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -169,7 +174,8 @@ def _run(files: list[str]) -> dict:
     (d / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     r = subprocess.run([NODE, str(HARNESS), ",".join(str(WEB / f) for f in files), str(d / "spec.json")],
                        capture_output=True, text=True, check=True)
-    return json.loads(r.stdout)
+    # #309：`復原組` 是每次按的時候現產生的編號，比對時固定住
+    return json.loads(re.sub(r'(復原組[\\"]*: ?[\\"]*)\d+-\d+', r"\1G", r.stdout))
 
 
 def test_step3_cards_same_as_before():

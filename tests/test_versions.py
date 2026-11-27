@@ -123,7 +123,7 @@ def test_cross_version_cards_and_not_processed():
         finalcards.decide(w, n1["id"], needs.PASSED)
         raise AssertionError("沒處理到的不能按通過")
     except ValueError as e:
-        assert "上一版通過的" in str(e)   # 10-15 宇軒驗證回饋三：錯誤訊息改字
+        assert "上一版確認過的" in str(e)   # 10-15 宇軒驗證回饋三：錯誤訊息改字
     # 在「上一版還沒看的」那一區按通過：記在第 1 版，不寫成品檢查檔
     before = json.dumps(fc.load_check(w), ensure_ascii=False, sort_keys=True)
     r = finalcards.decide(w, t5["id"], needs.PASSED, version=1)
@@ -149,7 +149,7 @@ def test_outside_passed_card_can_be_fixed_on_latest():
             finalcards.decide(w, n1["id"], res)
             raise AssertionError("範圍外的卡不能通過、取消")
         except ValueError as e:
-            assert "上一版通過的" in str(e)
+            assert "上一版確認過的" in str(e)
     r = finalcards.decide(w, n1["id"], needs.RETURNED, ["聲音不像、不自然"], "太快了")
     c = r["卡片"]
     assert c["狀態"] == finalcards.EDITED and c["範圍外改了"] and not c["這一版沒處理到"] and not c["已通過的"]
@@ -554,7 +554,7 @@ def test_api_cancel_redo_on_latest_page_without_version():
             tn._quiet(_post, base, "/api/final/card", {"id": n1["id"], "結果": None, "選項": [], "補充": ""})
             raise AssertionError("沒有要重做的範圍外卡，取消照舊擋")
         except urllib.error.HTTPError as e:
-            assert "上一版通過的" in json.loads(e.read().decode("utf-8"))["error"]
+            assert "上一版確認過的" in json.loads(e.read().decode("utf-8"))["error"]
     finally:
         httpd.shutdown()
         httpd.server_close()
