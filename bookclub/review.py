@@ -1885,8 +1885,10 @@ def save_name(workdir: str | Path, cid: str, fields: dict) -> dict:
         a_k = r_k = False
         if is_not_name and term:
             a_k = _append_exclusion(term, "、".join(t for t in dk["tags"] if t in ("是地名", "不是名字")))
-        elif not is_not_name:   # 09-30：取消「不是名字」，連排除清單一起拿掉（不然以後這個寫法永遠抓不到）
-            r_k = _remove_exclusion(dk.get("排除的詞") or term or "")
+        elif not is_not_name and dk.get("排除的詞"):
+            # 09-30：取消「不是名字」，連排除清單一起拿掉（不然以後這個寫法永遠抓不到）。#310：只拿掉這張卡自己
+            # 加進去的（有記 `排除的詞`）；清單裡原本就有的詞（別集、別張卡加的）不動
+            r_k = _remove_exclusion(dk["排除的詞"])
         with _lock:
             decisions = wd.read_json(name_decisions_path(workdir), default={}) or {}
             dd = decisions.setdefault(k, dk)

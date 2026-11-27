@@ -425,6 +425,22 @@ def test_not_name_toggle_updates_exclusion_list():
     ex.unlink()
 
 
+def test_not_name_cancel_keeps_words_already_listed():
+    # #310：詞原本就在排除清單（別集加的）：標「不是名字」再取消，清單內容不能變
+    from bookclub import workdir as wd
+
+    w = _fresh()
+    ex = _DATA / "名字排除清單.csv"
+    term = wd.read_json(wd.names_path(w))["candidates"][0]["matched_text"]
+    ex.write_text(f"詞,原因,建立日期\n{term},不是名字,2026-09-01\n", encoding="utf-8")
+    before = ex.read_bytes()
+    r = review.save_name(w, "1", {"tags": ["不是名字"]})
+    assert not r["已加入排除清單"] and "排除的詞" not in r["決定"]
+    r = review.save_name(w, "1", {"tags": []})
+    assert not r["已從排除清單拿掉"] and ex.read_bytes() == before
+    ex.unlink()
+
+
 def test_prep_items_block_and_auto_revert():
     # 09-30：開始前 4 件事——底下有沒處理的不能標完成；標完成後冒出新項目自動改回還沒做
     from bookclub import turns
