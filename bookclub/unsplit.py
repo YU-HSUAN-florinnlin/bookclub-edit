@@ -80,6 +80,10 @@ def _decisions(workdir: Path) -> dict[str, tuple[str, float, float]]:
             for key, label in DECISION_NAMES.items() for x in dec.get(key) or [] if x.get("狀態") != "還原"}
 
 
+def _name_cands(workdir: Path) -> list[dict]:
+    return (wd.read_json(wd.names_path(workdir), default=None) or {}).get("candidates", [])
+
+
 def _valid(workdir: Path, rec: dict, tdata: dict) -> bool:
     ts = tdata.get("段落") or []
     index = {t["id"]: i for i, t in enumerate(ts)}
@@ -178,6 +182,7 @@ def note(workdir: str | Path, before: list[dict], orig: dict, person: dict | Non
         rec = {"號": number, "時間": datetime.now().isoformat(timespec="seconds"), "原段": orig, "原學員": person,
                "片": ids, "段": {i: copy.deepcopy(now[i]) for i in ids},
                "原本就重疊": _overlapping(ts, set(ids), a, b), "決定": sorted(_decisions(workdir)),
+               "名字候選數": len(_name_cands(workdir)),   # 之後補找到的名字只會加在最後面
                "情境": _context(workdir, tdata, orig.get("句子") or [])}
         _save(workdir, [*before, rec])
         prune(workdir)
@@ -194,6 +199,10 @@ def changes(workdir: Path, rec: dict, tdata: dict) -> dict:
     kept = [f"{wd.fmt_time(s)}–{wd.fmt_time(e)} 另外加的「{label}」"
             for i, (label, s, e) in _decisions(workdir).items()
             if i not in set(rec.get("決定") or []) and min(e, b) - max(s, a) > 0]
+    sents = set(rec["原段"].get("句子") or [])
+    added = [c for c in _name_cands(workdir)[rec.get("名字候選數", 0):] if c.get("sentence_id") in sents]
+    if added and rec.get("名字候選數") is not None:   # 切開後改成老師時補找到的：併回不會拿掉，第 4 步照那張卡處理
+        kept.append(f"切開之後補找到的 {len(added)} 處「老師提到名字」：名字卡還在，併回後請到清單看")
     return {"蓋掉": lost, "留著": kept}
 
 

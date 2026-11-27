@@ -108,6 +108,18 @@ def test_front_became_teacher_then_back_from_rear():
     x.close()
 
 
+def test_names_found_after_split_are_mentioned():
+    # 切開後改成老師會補找名字；併回不拿掉那張名字卡，確認視窗要講
+    x = World()
+    made = split(x, "T005")
+    assert x.post("/api/turns/save", {"id": "T005", "說話者": "老師"})["補找到的老師名字"]
+    ask = x.post("/api/turns/unsplit", {"id": made[0], "試跑": True})
+    assert any("名字卡還在" in c for c in ask["留著"]), ask
+    back(x, made[0])
+    assert seg(x, "T005")["說話者"] == "學員2"
+    x.close()
+
+
 def test_original_teacher_warns():
     x = World()
     x.post("/api/turns/save", {"id": "T003", "說話者": "老師"})
