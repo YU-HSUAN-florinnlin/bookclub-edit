@@ -235,16 +235,17 @@ def merge_back(workdir: str | Path, tid: str, *, seen: list | None = None, dry_r
                 data.setdefault("學員", {}).setdefault(orig["說話者"], copy.deepcopy(rec["原學員"]))
             turns_mod._recount_people(data)
             wd.write_json(turns_mod.turns_path(workdir), data)
-        rest = []
-        for r in records:
-            if r is rec or set(r["片"]) <= gone:   # 這一筆，以及在這幾段裡面再切的
-                continue
+        dropped = [r for r in records if r is rec or set(r["片"]) <= gone]   # 這一筆，以及在這幾段裡面再切的
+        rest = [r for r in records if r not in dropped]
+        for r in rest:
+            for d in dropped:
+                if d is not rec:   # 裡面更後來的切開跟著沒了
+                    (r.get("再切前") or {}).pop(str(d["號"]), None)
             before = (r.get("再切前") or {}).pop(str(rec["號"]), None)
             if before is not None:   # 併回的是裡面那一次：外層回到那次再切之前
                 r["片"] = [i for i in r["片"] if i == orig["id"] or i not in gone]
                 r["段"] = {i: r["段"][i] for i in r["片"]}
                 r["段"][orig["id"]] = before["快照"]
-            rest.append(r)
         _save(workdir, rest)
         for i in gone:
             undo.drop(workdir, f"學員段落:{i}")

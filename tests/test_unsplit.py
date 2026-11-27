@@ -154,6 +154,19 @@ def test_split_again():
     assert any("又切開過" in c for c in ask["蓋掉"]), ask
     back(x, "T003")
     assert segs(x) == before and not unsplit.valid(x.w)
+    # 切三層、併回中間那一層：外層不能還記著「又切開過」
+    a = split(x, "T003")
+    one = segs(x)
+    b = split(x, a[0])
+    text = seg(x, b[0])["校對稿"]
+    x.post("/api/turns/split", {"id": b[0], "at": text.index("。") + 1})
+    assert len(unsplit.valid(x.w)) == 3
+    back(x, b[0])      # b[0] 這張卡最新的是第三層
+    back(x, b[0])      # 再按一次：第二層
+    assert segs(x) == one
+    assert x.post("/api/turns/unsplit", {"id": "T003", "試跑": True})["要確認"] == []
+    back(x, "T003")
+    assert segs(x) == before
     x.close()
 
 
