@@ -855,7 +855,7 @@ function rvBindMore(it) {
       const head = piece(it.id, ta.value.slice(0, at)), tail = piece(((sp && sp["新段落"]) || [])[0], ta.value.slice(at));
       const inSentence = sp && String(sp["切在"] || "").startsWith("一句話裡面");   // 09-30：切在一句話裡面，切點是照逐字稿每個字的時間找的
       await uiAlert({ title: inSentence ? "切好了，請聽一下前後" : "切好了", ok: "好",
-        message: `前段結尾：…${head.slice(-15)}\n後段開頭：${tail.slice(0, 15)}…${inSentence ? `\n\n切在${sp["切在"]}：切點 ${rvFmt(sp["切點"], 1)}。\n前後兩段請各聽一下開頭結尾，不準的話用「改時間」調整。後面那一段如果是老師講的，${cv.ctx.mode === "第5步" ? "到那一段按「整段改成老師」" : "按「這段其實是老師」"}。` : ""}` });
+        message: `前段結尾：${head.length > 15 ? "…" : ""}${head.slice(-15)}\n後段開頭：${tail.slice(0, 15)}${tail.length > 15 ? "…" : ""}${inSentence ? `\n\n切在${sp["切在"]}：切點 ${rvFmt(sp["切點"], 1)}。\n前後兩段請各聽一下開頭結尾，不準的話用「改時間」調整。後面那一段如果是老師講的，${cv.ctx.mode === "第5步" ? "到那一段按「整段改成老師」" : "按「這段其實是老師」"}。` : ""}` });
       cvAskOutside(before);
     });
     q("rv-ask").addEventListener("change", async (e) => {
