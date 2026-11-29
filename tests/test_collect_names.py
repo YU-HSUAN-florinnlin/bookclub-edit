@@ -302,6 +302,37 @@ def test_changed_time_decides_the_same_everywhere():
         x.close()
 
 
+def test_remembers_who_before_teacher():
+    # 11-29：改成老師記下原本是誰（卡片上「按錯了，改回○○」）；改回學員就拿掉、變回待確認
+    x = World()
+    x.post("/api/turns/save", {"id": "T005", "已確認": True})
+    to_teacher(x)
+    assert x.item("改成老師:T005")["改老師前"] == "學員2"
+    to_teacher(x)   # 再存一次老師不蓋掉
+    assert x.item("改成老師:T005")["改老師前"] == "學員2"
+    x.post("/api/turns/save", {"id": "T005", "說話者": "學員2", "已確認": False})
+    t = next(t for t in wd.read_json(turns.turns_path(x.w))["段落"] if t["id"] == "T005")
+    assert "改老師前" not in t and not t["已確認"], t
+    x.post("/api/turns/reassign", {"ids": ["T005"], "說話者": "老師"})
+    assert x.item("改成老師:T005")["改老師前"] == "學員2"
+    x.close()
+
+
+def test_person_data_comes_back():
+    # 審查必修：整位只有一段又沒代號的學員改成老師再改回，資料要回來；中間「新學員」不能重用他的編號
+    data = {"學員": {"學員1": {"代號": None}, "學員2": {"代號": None, "本名未知": True, "秒數": 1.0, "段數": 1}},
+            "段落": [{"id": "T1", "說話者": "學員1", "start": 0, "end": 1}, {"id": "T2", "說話者": "學員2", "start": 1, "end": 2}]}
+    t = data["段落"][1]
+    turns._note_before_teacher(data, t, "老師")
+    t["說話者"] = "老師"
+    turns._recount_people(data)
+    assert "學員2" not in data["學員"] and turns._new_student_name(data) == "學員3", data
+    turns._note_before_teacher(data, t, "學員2")
+    t["說話者"] = "學員2"
+    turns._recount_people(data)
+    assert data["學員"]["學員2"]["本名未知"] and data["學員"]["學員2"]["段數"] == 1 and "改老師前" not in t and "改老師前資料" not in t, data
+
+
 def test_screen_asks_before_collecting():
     # node 直接跑 cards.js：清單上有補找卡才試跑；有要收掉的做過決定的卡就問，按「先不要」不送；試跑不帶退回紀錄
     js = r"""

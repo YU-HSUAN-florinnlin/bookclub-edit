@@ -1,6 +1,6 @@
 {
 "卡片 刪除段落:S1 收起": {
-"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:S1\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 1／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 剪掉 S1（跟 AI 助手溝通用）\">0:00.0–0:03.6</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"0\" data-e=\"3.6\" data-tip=\"聽 0:00.0–0:03.6（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:S1\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">開頭空白：假資料：開頭到第一句話之前沒人說話</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">0:00.0 到 0:03.6，共 3.6 秒剪掉：聲音和畫面都拿掉，影片會變短（只想拿掉聲音，改用消音）</p>\n      <p class=\"rv-meta\">影片分析找到的（開頭空白）</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"false\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\"></p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-ai\" data-tip=\"拿掉你在這張卡上改的，照 AI 建議處理（直接算已確認）\" hidden>照 AI 建議</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" hidden><div class=\"rv-field rv-choices\"><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"刪除\" checked> 剪掉（連畫面）</label><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"不刪\" > 不剪</label></div>\n      <p class=\"rv-meta\">剪掉＝聲音和畫面都拿掉，影片會變短。要調整起訖：按上面的「改時間」（改完就算確認剪掉）。</p></div>\n    </article>",
+"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:S1\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 1／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 剪掉 S1（跟 AI 助手溝通用）\">0:00.0–0:03.6</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"0\" data-e=\"3.6\" data-tip=\"聽 0:00.0–0:03.6（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:S1\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">開頭空白：假資料：開頭到第一句話之前沒人說話</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">剪掉 0:00.0–0:03.6（3.6 秒）：聲音和畫面都拿掉</p>\n      <p class=\"rv-meta\">影片分析找到的（開頭空白）</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"false\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\"></p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-ai\" data-tip=\"拿掉你在這張卡上改的，照 AI 建議處理（直接算已確認）\" hidden>照 AI 建議</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" hidden><div class=\"rv-field rv-choices\"><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"刪除\" checked> 剪掉（連畫面）</label><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"不刪\" > 不剪</label></div>\n      <p class=\"rv-meta\">要調整起訖按「改時間」（改完就算確認剪掉）。只想拿掉聲音，改用消音。</p></div>\n    </article>",
 "sig": [
 [
 "rv-pass",
@@ -135,7 +135,7 @@ true,
 ],
 [
 "confirm",
-"這一段不剪？\n原片這一段的聲音和畫面會留在成品：確認裡面沒有要拿掉的內容（例如學員的聲音、名字或畫面）才這樣做。"
+"這一段不剪？\n原片的聲音和畫面會留在成品。請確認裡面沒有學員的聲音、名字或畫面。"
 ],
 [
 "POST",
@@ -319,7 +319,7 @@ false,
 ]
 },
 "卡片 刪除段落:S1 展開": {
-"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:S1\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 1／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 剪掉 S1（跟 AI 助手溝通用）\">0:00.0–0:03.6</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"0\" data-e=\"3.6\" data-tip=\"聽 0:00.0–0:03.6（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:S1\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">開頭空白：假資料：開頭到第一句話之前沒人說話</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">0:00.0 到 0:03.6，共 3.6 秒剪掉：聲音和畫面都拿掉，影片會變短（只想拿掉聲音，改用消音）</p>\n      <p class=\"rv-meta\">影片分析找到的（開頭空白）</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"true\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\"></p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-ai\" data-tip=\"拿掉你在這張卡上改的，照 AI 建議處理（直接算已確認）\" hidden>照 AI 建議</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" ><div class=\"rv-field rv-choices\"><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"刪除\" checked> 剪掉（連畫面）</label><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"不刪\" > 不剪</label></div>\n      <p class=\"rv-meta\">剪掉＝聲音和畫面都拿掉，影片會變短。要調整起訖：按上面的「改時間」（改完就算確認剪掉）。</p></div>\n    </article>",
+"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:S1\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 1／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 剪掉 S1（跟 AI 助手溝通用）\">0:00.0–0:03.6</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"0\" data-e=\"3.6\" data-tip=\"聽 0:00.0–0:03.6（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:S1\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">開頭空白：假資料：開頭到第一句話之前沒人說話</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">剪掉 0:00.0–0:03.6（3.6 秒）：聲音和畫面都拿掉</p>\n      <p class=\"rv-meta\">影片分析找到的（開頭空白）</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"true\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\"></p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-ai\" data-tip=\"拿掉你在這張卡上改的，照 AI 建議處理（直接算已確認）\" hidden>照 AI 建議</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" ><div class=\"rv-field rv-choices\"><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"刪除\" checked> 剪掉（連畫面）</label><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"不刪\" > 不剪</label></div>\n      <p class=\"rv-meta\">要調整起訖按「改時間」（改完就算確認剪掉）。只想拿掉聲音，改用消音。</p></div>\n    </article>",
 "sig": [
 [
 "rv-pass",
@@ -454,7 +454,7 @@ false,
 ],
 [
 "confirm",
-"這一段不剪？\n原片這一段的聲音和畫面會留在成品：確認裡面沒有要拿掉的內容（例如學員的聲音、名字或畫面）才這樣做。"
+"這一段不剪？\n原片的聲音和畫面會留在成品。請確認裡面沒有學員的聲音、名字或畫面。"
 ],
 [
 "POST",
@@ -3041,7 +3041,8 @@ false,
 "id": "O69.60",
 "老師文字": "",
 "復原卡": "重疊:O69.60",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -3064,7 +3065,8 @@ false,
 "id": "O69.60",
 "學員文字": "這是學員1分享的第17句話。",
 "復原卡": "重疊:O69.60",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -4144,7 +4146,8 @@ false,
 "id": "O69.60",
 "老師文字": "",
 "復原卡": "重疊:O69.60",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -4167,7 +4170,8 @@ false,
 "id": "O69.60",
 "學員文字": "這是學員1分享的第17句話。",
 "復原卡": "重疊:O69.60",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -10391,7 +10395,7 @@ null,
 ]
 },
 "卡片 刪除段落:S2 收起": {
-"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:S2\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 8／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 剪掉 S2（跟 AI 助手溝通用）\">2:52.0–3:00.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"172\" data-e=\"180\" data-tip=\"聽 2:52.0–3:00.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:S2\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">結尾道別：假資料：最後幾句是道別</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">2:52.0 到 3:00.0，共 8.0 秒剪掉：聲音和畫面都拿掉，影片會變短（只想拿掉聲音，改用消音）</p>\n      <p class=\"rv-meta\">影片分析找到的（結尾道別）</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"false\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\"></p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-ai\" data-tip=\"拿掉你在這張卡上改的，照 AI 建議處理（直接算已確認）\" hidden>照 AI 建議</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" hidden><div class=\"rv-field rv-choices\"><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"刪除\" checked> 剪掉（連畫面）</label><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"不刪\" > 不剪</label></div>\n      <p class=\"rv-meta\">剪掉＝聲音和畫面都拿掉，影片會變短。要調整起訖：按上面的「改時間」（改完就算確認剪掉）。</p></div>\n    </article>",
+"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:S2\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 8／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 剪掉 S2（跟 AI 助手溝通用）\">2:52.0–3:00.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"172\" data-e=\"180\" data-tip=\"聽 2:52.0–3:00.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:S2\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">結尾道別：假資料：最後幾句是道別</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">剪掉 2:52.0–3:00.0（8.0 秒）：聲音和畫面都拿掉</p>\n      <p class=\"rv-meta\">影片分析找到的（結尾道別）</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"false\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\"></p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-ai\" data-tip=\"拿掉你在這張卡上改的，照 AI 建議處理（直接算已確認）\" hidden>照 AI 建議</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" hidden><div class=\"rv-field rv-choices\"><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"刪除\" checked> 剪掉（連畫面）</label><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"不刪\" > 不剪</label></div>\n      <p class=\"rv-meta\">要調整起訖按「改時間」（改完就算確認剪掉）。只想拿掉聲音，改用消音。</p></div>\n    </article>",
 "sig": [
 [
 "rv-pass",
@@ -10526,7 +10530,7 @@ true,
 ],
 [
 "confirm",
-"這一段不剪？\n原片這一段的聲音和畫面會留在成品：確認裡面沒有要拿掉的內容（例如學員的聲音、名字或畫面）才這樣做。"
+"這一段不剪？\n原片的聲音和畫面會留在成品。請確認裡面沒有學員的聲音、名字或畫面。"
 ],
 [
 "POST",
@@ -10710,7 +10714,7 @@ false,
 ]
 },
 "卡片 刪除段落:S2 展開": {
-"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:S2\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 8／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 剪掉 S2（跟 AI 助手溝通用）\">2:52.0–3:00.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"172\" data-e=\"180\" data-tip=\"聽 2:52.0–3:00.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:S2\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">結尾道別：假資料：最後幾句是道別</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">2:52.0 到 3:00.0，共 8.0 秒剪掉：聲音和畫面都拿掉，影片會變短（只想拿掉聲音，改用消音）</p>\n      <p class=\"rv-meta\">影片分析找到的（結尾道別）</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"true\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\"></p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-ai\" data-tip=\"拿掉你在這張卡上改的，照 AI 建議處理（直接算已確認）\" hidden>照 AI 建議</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" ><div class=\"rv-field rv-choices\"><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"刪除\" checked> 剪掉（連畫面）</label><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"不刪\" > 不剪</label></div>\n      <p class=\"rv-meta\">剪掉＝聲音和畫面都拿掉，影片會變短。要調整起訖：按上面的「改時間」（改完就算確認剪掉）。</p></div>\n    </article>",
+"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:S2\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 8／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 剪掉 S2（跟 AI 助手溝通用）\">2:52.0–3:00.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"172\" data-e=\"180\" data-tip=\"聽 2:52.0–3:00.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:S2\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">結尾道別：假資料：最後幾句是道別</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">剪掉 2:52.0–3:00.0（8.0 秒）：聲音和畫面都拿掉</p>\n      <p class=\"rv-meta\">影片分析找到的（結尾道別）</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"true\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\"></p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-ai\" data-tip=\"拿掉你在這張卡上改的，照 AI 建議處理（直接算已確認）\" hidden>照 AI 建議</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" ><div class=\"rv-field rv-choices\"><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"刪除\" checked> 剪掉（連畫面）</label><label class=\"rv-radio\"><input type=\"radio\" name=\"rv-cutdo\" class=\"rv-cutdo\" value=\"不刪\" > 不剪</label></div>\n      <p class=\"rv-meta\">要調整起訖按「改時間」（改完就算確認剪掉）。只想拿掉聲音，改用消音。</p></div>\n    </article>",
 "sig": [
 [
 "rv-pass",
@@ -10845,7 +10849,7 @@ false,
 ],
 [
 "confirm",
-"這一段不剪？\n原片這一段的聲音和畫面會留在成品：確認裡面沒有要拿掉的內容（例如學員的聲音、名字或畫面）才這樣做。"
+"這一段不剪？\n原片的聲音和畫面會留在成品。請確認裡面沒有學員的聲音、名字或畫面。"
 ],
 [
 "POST",
@@ -14869,7 +14873,8 @@ false,
 "id": "T011",
 "校對稿": "我跟Amy一樣，也覺得很有收穫。這是學員2分享的第24句話。這是學員2分享的第25句話。這是學員2分享的第26句話。這是學員2分享的第27句話。",
 "復原卡": "學員段落:T011",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -15265,7 +15270,8 @@ false,
 "id": "T011",
 "校對稿": "我跟Amy一樣，也覺得很有收穫。這是學員2分享的第24句話。這是學員2分享的第25句話。這是學員2分享的第26句話。這是學員2分享的第27句話。",
 "復原卡": "學員段落:T011",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -15599,22 +15605,8 @@ null,
 ]
 },
 "卡片 改成老師:T012 收起": {
-"card": "\n    <article class=\"rv-card\" data-key=\"改成老師:T012\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 12／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip tfix\"><i></i>改成老師（原聲）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 T012（跟 AI 助手溝通用）\">2:40.0–2:43.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"160\" data-e=\"163\" data-tip=\"聽 2:40.0–2:43.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"改成老師:T012\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：保留老師原聲</p>\n        <p class=\"why\">你改成老師了</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-who\">這一段你改成老師了：照老師原聲留著，不重念、不用處理</p>\n      <p class=\"rv-quote\">老師說的第40句。</p>\n      <p class=\"rv-meta\">切點選得不好：按「改時間」；其實是學員：在「改回學員」選是哪一位；裡面有名字要換：按「改成老師重念」。</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">不用處理<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"false\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\">目前做法：—</p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <label class=\"rv-backstu\">改回學員 <select id=\"rv-backstu\"><option value=\"\">選是哪一位</option><option value=\"學員1\">學員1</option><option value=\"學員2\">學員2</option><option value=\"新學員\">新的一位學員</option></select></label>\n        <button class=\"ghost\" id=\"rv-tai\" data-tip=\"這一段照打的字老師重念（用老師的 AI 聲音，例如裡面有名字）\">改成老師重念</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" hidden><p class=\"rv-meta\">改回學員：用「改回學員」選是哪一位，這一段會變回待確認的學員段落（學員重念）。</p></div>\n    </article>",
+"card": "\n    <article class=\"rv-card\" data-key=\"改成老師:T012\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 12／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip tfix\"><i></i>改成老師（原聲）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 T012（跟 AI 助手溝通用）\">2:40.0–2:43.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"160\" data-e=\"163\" data-tip=\"聽 2:40.0–2:43.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"改成老師:T012\"></div>\n      \n      <div class=\"rv-body\"><p class=\"rv-quote\">老師說的第40句。</p>\n      <p class=\"rv-meta\">照老師原聲保留。切點不準按「改時間」，裡面有名字要換按「改成老師重念」。</p></div>\n      <div class=\"rv-statebox\"><span class=\"rv-state ok\">✓ 已處理：保留老師原聲</span></div>\n      <div class=\"rv-actions rv-decide\"><label class=\"rv-backstu\">按錯了？改回學員，這一段是誰講的 <select id=\"rv-backstu\"><option value=\"\">選是哪一位</option><option value=\"學員1\">學員1</option><option value=\"學員2\">學員2</option><option value=\"新學員\">新的一位學員</option></select></label></div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\">目前做法：—</p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-tai\" data-tip=\"這一段照打的字老師重念（用老師的 AI 聲音，例如裡面有名字）\">改成老師重念</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" hidden></div>\n    </article>",
 "sig": [
-[
-"rv-pass",
-"primary rv-big",
-"BUTTON",
-"click",
-"{\"tip\":\"已確認的再按一次會取消\"}"
-],
-[
-"rv-change",
-"ghost rv-big",
-"BUTTON",
-"click",
-"{}"
-],
 [
 "rv-retime",
 "ghost",
@@ -15675,7 +15667,7 @@ null,
 "log": [
 [
 "觸發",
-"rv-pass",
+"rv-retime",
 "click"
 ],
 [
@@ -15688,32 +15680,6 @@ false,
 ],
 [
 "觸發",
-"rv-change",
-"click"
-],
-[
-"影片",
-50,
-null,
-true,
-"改成老師:T012",
-"全部"
-],
-[
-"觸發",
-"rv-retime",
-"click"
-],
-[
-"影片",
-50,
-null,
-true,
-"改成老師:T012",
-"全部"
-],
-[
-"觸發",
 "rv-backstu",
 "change"
 ],
@@ -15721,7 +15687,7 @@ true,
 "影片",
 50,
 null,
-true,
+false,
 "改成老師:T012",
 "全部"
 ],
@@ -15752,7 +15718,7 @@ true,
 "影片",
 50,
 null,
-true,
+false,
 "改成老師:T012",
 "全部"
 ],
@@ -15765,7 +15731,7 @@ true,
 "影片",
 50,
 null,
-true,
+false,
 "改成老師:T012",
 "全部"
 ],
@@ -15824,22 +15790,8 @@ false,
 ]
 },
 "卡片 改成老師:T012 展開": {
-"card": "\n    <article class=\"rv-card\" data-key=\"改成老師:T012\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 12／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip tfix\"><i></i>改成老師（原聲）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 T012（跟 AI 助手溝通用）\">2:40.0–2:43.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"160\" data-e=\"163\" data-tip=\"聽 2:40.0–2:43.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"改成老師:T012\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：保留老師原聲</p>\n        <p class=\"why\">你改成老師了</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-who\">這一段你改成老師了：照老師原聲留著，不重念、不用處理</p>\n      <p class=\"rv-quote\">老師說的第40句。</p>\n      <p class=\"rv-meta\">切點選得不好：按「改時間」；其實是學員：在「改回學員」選是哪一位；裡面有名字要換：按「改成老師重念」。</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">不用處理<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"true\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\">目前做法：—</p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <label class=\"rv-backstu\">改回學員 <select id=\"rv-backstu\"><option value=\"\">選是哪一位</option><option value=\"學員1\">學員1</option><option value=\"學員2\">學員2</option><option value=\"新學員\">新的一位學員</option></select></label>\n        <button class=\"ghost\" id=\"rv-tai\" data-tip=\"這一段照打的字老師重念（用老師的 AI 聲音，例如裡面有名字）\">改成老師重念</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" ><p class=\"rv-meta\">改回學員：用「改回學員」選是哪一位，這一段會變回待確認的學員段落（學員重念）。</p></div>\n    </article>",
+"card": "\n    <article class=\"rv-card\" data-key=\"改成老師:T012\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 12／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip tfix\"><i></i>改成老師（原聲）</span><span id=\"rv-tags\"></span>\n        <span class=\"rv-when\" title=\"編號 T012（跟 AI 助手溝通用）\">2:40.0–2:43.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"160\" data-e=\"163\" data-tip=\"聽 2:40.0–2:43.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"改成老師:T012\"></div>\n      \n      <div class=\"rv-body\"><p class=\"rv-quote\">老師說的第40句。</p>\n      <p class=\"rv-meta\">照老師原聲保留。切點不準按「改時間」，裡面有名字要換按「改成老師重念」。</p></div>\n      <div class=\"rv-statebox\"><span class=\"rv-state ok\">✓ 已處理：保留老師原聲</span></div>\n      <div class=\"rv-actions rv-decide\"><label class=\"rv-backstu\">按錯了？改回學員，這一段是誰講的 <select id=\"rv-backstu\"><option value=\"\">選是哪一位</option><option value=\"學員1\">學員1</option><option value=\"學員2\">學員2</option><option value=\"新學員\">新的一位學員</option></select></label></div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\">目前做法：—</p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-tai\" data-tip=\"這一段照打的字老師重念（用老師的 AI 聲音，例如裡面有名字）\">改成老師重念</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" ></div>\n    </article>",
 "sig": [
-[
-"rv-pass",
-"primary rv-big",
-"BUTTON",
-"click",
-"{\"tip\":\"已確認的再按一次會取消\"}"
-],
-[
-"rv-change",
-"ghost rv-big",
-"BUTTON",
-"click",
-"{}"
-],
 [
 "rv-retime",
 "ghost",
@@ -15900,7 +15852,7 @@ false,
 "log": [
 [
 "觸發",
-"rv-pass",
+"rv-retime",
 "click"
 ],
 [
@@ -15913,32 +15865,6 @@ true,
 ],
 [
 "觸發",
-"rv-change",
-"click"
-],
-[
-"影片",
-50,
-null,
-false,
-"改成老師:T012",
-"全部"
-],
-[
-"觸發",
-"rv-retime",
-"click"
-],
-[
-"影片",
-50,
-null,
-false,
-"改成老師:T012",
-"全部"
-],
-[
-"觸發",
 "rv-backstu",
 "change"
 ],
@@ -15946,7 +15872,7 @@ false,
 "影片",
 50,
 null,
-false,
+true,
 "改成老師:T012",
 "全部"
 ],
@@ -15977,7 +15903,7 @@ false,
 "影片",
 50,
 null,
-false,
+true,
 "改成老師:T012",
 "全部"
 ],
@@ -15990,7 +15916,7 @@ false,
 "影片",
 50,
 null,
-false,
+true,
 "改成老師:T012",
 "全部"
 ],
@@ -22641,7 +22567,8 @@ false,
 "id": "O100.00",
 "老師文字": "",
 "復原卡": "重疊:O100.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -22664,7 +22591,8 @@ false,
 "id": "O100.00",
 "學員文字": "這是學員1分享的第17句話。",
 "復原卡": "重疊:O100.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -24024,7 +23952,8 @@ false,
 "id": "O100.00",
 "老師文字": "",
 "復原卡": "重疊:O100.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -24047,7 +23976,8 @@ false,
 "id": "O100.00",
 "學員文字": "這是學員1分享的第17句話。",
 "復原卡": "重疊:O100.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -25393,7 +25323,8 @@ false,
 "id": "O110.00",
 "老師文字": "",
 "復原卡": "重疊:O110.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -25416,7 +25347,8 @@ false,
 "id": "O110.00",
 "學員文字": "這是學員1分享的第17句話。",
 "復原卡": "重疊:O110.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -26495,7 +26427,8 @@ false,
 "id": "O110.00",
 "老師文字": "",
 "復原卡": "重疊:O110.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -26518,7 +26451,8 @@ false,
 "id": "O110.00",
 "學員文字": "這是學員1分享的第17句話。",
 "復原卡": "重疊:O110.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -27448,7 +27382,8 @@ false,
 "id": "O120.00",
 "老師整句改稿": "改過的",
 "復原卡": "重疊:O120.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -27891,7 +27826,8 @@ false,
 "id": "O120.00",
 "老師文字": "",
 "復原卡": "重疊:O120.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -27914,7 +27850,8 @@ false,
 "id": "O120.00",
 "學員文字": "這是學員1分享的第17句話。",
 "復原卡": "重疊:O120.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -28577,7 +28514,8 @@ false,
 "id": "O120.00",
 "老師整句改稿": "改過的",
 "復原卡": "重疊:O120.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -29020,7 +28958,8 @@ false,
 "id": "O120.00",
 "老師文字": "",
 "復原卡": "重疊:O120.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -29043,7 +28982,8 @@ false,
 "id": "O120.00",
 "學員文字": "這是學員1分享的第17句話。",
 "復原卡": "重疊:O120.00",
-"復原動作": "改字"
+"復原動作": "改字",
+"復原組": "G"
 }
 ],
 [
@@ -30114,7 +30054,7 @@ null,
 ]
 },
 "卡片 刪除段落:C1 收起": {
-"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:C1\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 21／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span><span class=\"rv-tag\">人工新增</span>\n        <span class=\"rv-when\" title=\"編號 剪掉 C1（跟 AI 助手溝通用）\">2:20.0–2:21.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"140\" data-e=\"141\" data-tip=\"聽 2:20.0–2:21.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:C1\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">人手動加的</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">2:20.0 到 2:21.0，共 1.0 秒剪掉：聲音和畫面都拿掉，影片會變短（只想拿掉聲音，改用消音）</p>\n      <p class=\"rv-meta\">人手動加的</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">✓ 已確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"false\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\">目前做法：剪掉（連畫面）</p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-del\" data-tip=\"人工新增的加錯了：整筆刪掉（會留一筆紀錄，在「設定」看得到）\">刪掉這一筆</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" hidden>\n    \n    <div class=\"rv-field\"><input id=\"rv-note\" placeholder=\"備註（選填）\" value=\"\"></div></div>\n    </article>",
+"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:C1\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 21／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span><span class=\"rv-tag\">人工新增</span>\n        <span class=\"rv-when\" title=\"編號 剪掉 C1（跟 AI 助手溝通用）\">2:20.0–2:21.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"140\" data-e=\"141\" data-tip=\"聽 2:20.0–2:21.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:C1\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">人手動加的</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">剪掉 2:20.0–2:21.0（1.0 秒）：聲音和畫面都拿掉</p>\n      <p class=\"rv-meta\">人手動加的</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">✓ 已確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"false\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\">目前做法：剪掉（連畫面）</p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-del\" data-tip=\"人工新增的加錯了：整筆刪掉（會留一筆紀錄，在「設定」看得到）\">刪掉這一筆</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" hidden>\n    \n    <div class=\"rv-field\"><input id=\"rv-note\" placeholder=\"備註（選填）\" value=\"\"></div></div>\n    </article>",
 "sig": [
 [
 "rv-pass",
@@ -30228,7 +30168,7 @@ true,
 ],
 [
 "confirm",
-"這一段不剪？\n原片這一段的聲音和畫面會留在成品：確認裡面沒有要拿掉的內容（例如學員的聲音、名字或畫面）才這樣做。"
+"這一段不剪？\n原片的聲音和畫面會留在成品。請確認裡面沒有學員的聲音、名字或畫面。"
 ],
 [
 "POST",
@@ -30382,7 +30322,7 @@ false,
 ]
 },
 "卡片 刪除段落:C1 展開": {
-"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:C1\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 21／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span><span class=\"rv-tag\">人工新增</span>\n        <span class=\"rv-when\" title=\"編號 剪掉 C1（跟 AI 助手溝通用）\">2:20.0–2:21.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"140\" data-e=\"141\" data-tip=\"聽 2:20.0–2:21.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:C1\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">人手動加的</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">2:20.0 到 2:21.0，共 1.0 秒剪掉：聲音和畫面都拿掉，影片會變短（只想拿掉聲音，改用消音）</p>\n      <p class=\"rv-meta\">人手動加的</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">✓ 已確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"true\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\">目前做法：剪掉（連畫面）</p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-del\" data-tip=\"人工新增的加錯了：整筆刪掉（會留一筆紀錄，在「設定」看得到）\">刪掉這一筆</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" >\n    \n    <div class=\"rv-field\"><input id=\"rv-note\" placeholder=\"備註（選填）\" value=\"\"></div></div>\n    </article>",
+"card": "\n    <article class=\"rv-card\" data-key=\"刪除段落:C1\">\n      <div class=\"rv-cardnav\">\n        <button class=\"ghost small\" id=\"rv-prev\" aria-label=\"上一筆\">〈 上一筆</button>\n        <span class=\"rv-count\">第 21／23 筆</span>\n        <button class=\"ghost small\" id=\"rv-next\" aria-label=\"下一筆\">下一筆 〉</button>\n      </div>\n      <header>\n        <span class=\"rv-chip cut\"><i></i>剪掉（連畫面）</span><span id=\"rv-tags\"></span><span class=\"rv-tag\">人工新增</span>\n        <span class=\"rv-when\" title=\"編號 剪掉 C1（跟 AI 助手溝通用）\">2:20.0–2:21.0</span> <span class=\"rv-playwrap\"><button class=\"ghost small\" id=\"rv-playonly\" data-s=\"140\" data-e=\"141\" data-tip=\"聽 2:20.0–2:21.0（開了「前後多聽 2 秒」就前後各多 2 秒）\">聽這一段</button><label class=\"fc-pad\"><input type=\"checkbox\" role=\"switch\" id=\"rv-pad\" data-cv-pad aria-label=\"前後多聽 2 秒\" ><span class=\"fc-switch\" aria-hidden=\"true\"></span>前後多聽 2 秒</label></span>\n      </header>\n      <div class=\"rv-undo\" id=\"rv-undo\" data-key=\"刪除段落:C1\"></div>\n      <div class=\"rv-sug\">\n        <p class=\"what\">AI 建議：剪掉（連畫面）</p>\n        <p class=\"why\">人手動加的</p>\n        \n      </div>\n      <div class=\"rv-body\"><p class=\"rv-quote\">剪掉 2:20.0–2:21.0（1.0 秒）：聲音和畫面都拿掉</p>\n      <p class=\"rv-meta\">人手動加的</p></div>\n      \n      <div class=\"rv-actions rv-decide\">\n        <button class=\"primary rv-big\" id=\"rv-pass\" data-tip=\"已確認的再按一次會取消\">✓ 已確認<kbd>Enter</kbd></button>\n        <button class=\"ghost rv-big\" id=\"rv-change\" aria-expanded=\"true\">改做法<kbd>E</kbd></button>\n      </div>\n      <p class=\"rv-meta rv-now\" id=\"rv-now\">目前做法：剪掉（連畫面）</p>\n      <div class=\"rv-others\"><span class=\"rv-meta\">其他：</span><button class=\"ghost\" id=\"rv-retime\" data-tip=\"用「新增修改」面板改這一筆的起點終點\">改時間</button>\n        <button class=\"ghost\" id=\"rv-keep\" data-tip=\"這一段不剪（直接算已確認）\">這段不要改</button>\n        <button class=\"ghost\" id=\"rv-del\" data-tip=\"人工新增的加錯了：整筆刪掉（會留一筆紀錄，在「設定」看得到）\">刪掉這一筆</button></div>\n      <div class=\"rv-more\" id=\"rv-more\" >\n    \n    <div class=\"rv-field\"><input id=\"rv-note\" placeholder=\"備註（選填）\" value=\"\"></div></div>\n    </article>",
 "sig": [
 [
 "rv-pass",
@@ -30496,7 +30436,7 @@ false,
 ],
 [
 "confirm",
-"這一段不剪？\n原片這一段的聲音和畫面會留在成品：確認裡面沒有要拿掉的內容（例如學員的聲音、名字或畫面）才這樣做。"
+"這一段不剪？\n原片的聲音和畫面會留在成品。請確認裡面沒有學員的聲音、名字或畫面。"
 ],
 [
 "POST",

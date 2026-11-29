@@ -341,6 +341,7 @@ const FC_CARD_CTX = {
   toggleMore: () => fcOpenFix(FC_FIX_FULL.includes(fc.fix.pick) ? fc.fix.pick : FC_FIX_OTHER),
   rerender: () => fcRenderRight(),
   beforeUndo: () => { fc.nextData = null; },
+  afterKeep: () => { fc.nextData = null; fcFixReset(); },   // 11-29：「這段不要改」按完就收起「要修改」那一塊（不然一整塊說明還開著）
   noteUndo: (u) => { fc.undo = u ? { ...u, card: fc.cur, ver: (fc.data || {})["目前版本"] } : null; },   // 10-16 #225：「復原」記下原本的樣子（離開這張卡就不見）
 };
 

@@ -116,6 +116,21 @@ def test_turn_actions():
     x.close()
 
 
+def test_edit_then_confirm_one_step():
+    """11-29：改完字接著按「確認」（同一組）退回時，字回到改之前、也回到未確認。"""
+    w = World()
+    card = "學員段落:T003"
+    get = lambda: next(t for t in wd.read_json(turns.turns_path(w.w))["段落"] if t["id"] == "T003")
+    before = get()
+    w.do(card, "改字", "/api/turns/save", {"id": "T003", "校對稿": "自編的改字"}, "g1")
+    w.do(card, "確認", "/api/turns/save", {"id": "T003", "校對稿": "自編的改字", "已確認": True}, "g1")
+    assert get()["校對稿"] == "自編的改字" and get()["已確認"]
+    w.post("/api/review/undo", {"卡": card})
+    after = get()
+    assert (after["校對稿"], after["已確認"]) == (before["校對稿"], before["已確認"]), (before, after)
+    w.close()
+
+
 def test_cut_this_turn_and_keep():
     """學員段落「確認＝剪掉」可以退回；剪掉卡按「這段不要改」後第 4 步不剪，退回後又剪。"""
     x = World()

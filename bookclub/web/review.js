@@ -462,6 +462,7 @@ function rvFollow(t, seeked = false) {
   const prev = rv.lastT;
   rv.lastT = t;
   if (rv.prepOpen || rvTyping()) return;
+  if (document.querySelector("dialog[open]")) return;   // 視窗開著不換卡（按下去之後動到的要是原本那一張）
   if (rv.hold) {   // 按了上一筆／下一筆：影片從那筆前 2 秒開始播，播到那筆之前不要換走
     const it = rvItem(rv.hold);
     if (it && t >= it.start - 3 && t <= it.end + 0.5 && t < it.start) return;
@@ -759,7 +760,8 @@ function rvRenderCard() {
   const nameSkip = it["類型"] === "名字" && (rvNotName(it) || rvInCut(it));   // 10-16 #225：不會重念的名字卡不提醒縮範圍
   const coverNote = back + lack + (nameSkip ? "" : rvEdgeHtml(it)) + (it["涵蓋消失"] ? `<p class="rv-warnline">原本由〈${esc(it["涵蓋消失"]["名稱"] || it["涵蓋消失"].id)}〉涵蓋，現在沒有了（那一筆改了時間、做法或被還原），請重新看。</p>`
     : it["涵蓋待通過"] ? `<p class="rv-note">這一處整個落在〈${esc(it["涵蓋待通過"]["名稱"])}〉裡；那一筆確認之後，這一處就自動算處理好。</p>` : "");
-  const others = cvToolBtnsHtml(it).trim();
+  const kept = it["類型"] === "改成老師";   // 沒有要確認的事：不放「確認」「改做法」，原位放改回學員
+  const others = cvToolBtnsHtml(it, false, kept).trim();
   const idText = rvIdText(it);
   box.innerHTML = `
     <article class="rv-card" data-key="${esc(rv.cur)}">
@@ -773,23 +775,25 @@ function rvRenderCard() {
         <span class="rv-when"${idText ? ` title="${esc(`編號 ${idText}（跟 AI 助手溝通用）`)}"` : ""}>${esc(when)}</span>${rvPlayOnlyHtml(it)}
       </header>
       ${cvUndoHtml(it)}${cvUnsplitHtml(it)}
-      ${rvInCut(it) ? "" : `<div class="rv-sug">
+      ${rvInCut(it) || kept ? "" : `<div class="rv-sug">
         <p class="what">AI 建議：${esc(rvSuggestText(it))}</p>
         <p class="why">${esc(sug["原因"] || "")}</p>
         ${changed ? `<p class="mine">改成：${esc(rvHowLabel(chosen))}</p>` : ""}
       </div>`}
       <div class="rv-body">${coverNote}${rvBodyHtml(it, { hidden: !rv.open })}${rvAlignLine(it)}</div>
-      ${state ? `<div class="rv-statebox">${state}</div>` : ""}
-      <div class="rv-actions rv-decide">
-        <button class="primary rv-big" id="rv-pass" data-tip="已確認的再按一次會取消">${rvInCut(it) || it["涵蓋"] ? "✓ 已處理" : it["類型"] === "改成老師" ? "不用處理" : it["已確認"] ? "✓ 已確認" : rvPassCuts(it) ? "確認（這一段會整段剪掉，畫面也剪）" : "確認"}<kbd>Enter</kbd></button>
+      ${kept ? `<div class="rv-statebox"><span class="rv-state ok">✓ 已處理：保留老師原聲</span></div>` : state ? `<div class="rv-statebox">${state}</div>` : ""}
+      ${kept ? `<div class="rv-actions rv-decide">${cvBackStudentHtml(it)}</div>` : `<div class="rv-actions rv-decide">
+        <button class="primary rv-big" id="rv-pass" data-tip="已確認的再按一次會取消">${rvInCut(it) || it["涵蓋"] ? "✓ 已處理" : it["已確認"] ? "✓ 已確認" : rvPassCuts(it) ? "確認（這一段會整段剪掉，畫面也剪）" : "確認"}<kbd>Enter</kbd></button>
         <button class="ghost rv-big" id="rv-change" aria-expanded="${rv.open}">改做法<kbd>E</kbd></button>
-      </div>
+      </div>`}
       ${cvNowHtml(it)}
       ${others ? `<div class="rv-others"><span class="rv-meta">其他：</span>${others}</div>` : ""}
       <div class="rv-more" id="rv-more" ${rv.open ? "" : "hidden"}>${rvMoreHtml(it)}</div>
     </article>`;
-  document.getElementById("rv-pass").addEventListener("click", () => rvPass());
-  document.getElementById("rv-change").addEventListener("click", rvToggleMore);
+  if (!kept) {
+    document.getElementById("rv-pass").addEventListener("click", () => rvPass());
+    document.getElementById("rv-change").addEventListener("click", rvToggleMore);
+  }
   cvBindTools(it);   // 10-15 第5步2.0 第2段：工具按鈕的動作在 cards.js（第 5 步共用）
   cvBindUndo(it);
   document.getElementById("rv-prev").addEventListener("click", () => rvStep(-1));

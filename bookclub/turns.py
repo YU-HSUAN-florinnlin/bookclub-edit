@@ -729,6 +729,19 @@ def _recount_people(data: dict) -> None:
         del people[k]
 
 
+def _note_before_teacher(data: dict, t: dict, who: str) -> None:
+    """改成老師時記下原本是哪位學員（卡片上的「按錯了，改回○○」用）；改回學員就拿掉。
+    那一位沒有別的段落時會從清單拿掉，所以連他的資料（本名等）一起記著，改回同一位時放回去。"""
+    if who == "老師":
+        if t["說話者"] != "老師":
+            t["改老師前"] = t["說話者"]
+            t["改老師前資料"] = dict(data["學員"].get(t["說話者"]) or {})
+        return
+    prev, info = t.pop("改老師前", None), t.pop("改老師前資料", None)
+    if who == prev and info and who not in data["學員"]:
+        data["學員"][who] = info
+
+
 def save_turn(workdir: str | Path, tid: str, fields: dict) -> dict:
     """`POST /api/turns/save`：改說話者、校對稿、確認；校對秒數累加。
     帶 `試跑收卡`（#309）：只回改了說話者會收掉哪幾張做過決定的名字卡，不存。"""
@@ -748,8 +761,8 @@ def save_turn(workdir: str | Path, tid: str, fields: dict) -> dict:
         if "說話者" in fields:
             who = str(fields["說話者"])
             if who == "新學員":
-                n = 1 + max([int(k[2:]) for k in data["學員"] if k[2:].isdigit()] or [0])
-                who = f"學員{n}"
+                who = _new_student_name(data)
+            _note_before_teacher(data, t, who)
             t["說話者"] = who
             t["說話者是人改的"] = True
             _recount_people(data)
@@ -1094,7 +1107,7 @@ def _set_name_code(workdir: Path, real: str, code: str | None, add_roster: bool 
 # ---------- 09-26：開始前確認「學員是誰」、漏抓的學員發言 ----------
 
 def _new_student_name(data: dict) -> str:
-    used = set(data["學員"]) | {t["說話者"] for t in data["段落"]}
+    used = set(data["學員"]) | {t["說話者"] for t in data["段落"]} | {t.get("改老師前") or "" for t in data["段落"]}   # 「改回○○」指著的編號不重用
     n = 1 + max([int(k[2:]) for k in used if k.startswith("學員") and k[2:].isdigit()] or [0])
     return f"學員{n}"
 
@@ -1184,6 +1197,8 @@ def merge_person(workdir: str | Path, src: str, dst: str) -> dict:
             raise KeyError(f"找不到 {dst}")
         n = 0
         for t in data["段落"]:
+            if t.get("改老師前") == src:   # 併掉的那一位：「按錯了，改回○○」跟著改指到併入的那位
+                t["改老師前"] = dst
             if t["說話者"] == src:
                 t["說話者"], t["說話者是人改的"] = dst, True
                 n += 1
@@ -1210,6 +1225,7 @@ def reassign_turns(workdir: str | Path, ids: list[str], who: str) -> dict:
             raise KeyError("找不到要改的段落")
         flipped = [sid for t in hit if t["說話者"] != "老師" for sid in t.get("句子", [])]
         for t in hit:
+            _note_before_teacher(data, t, who)
             t["說話者"], t["說話者是人改的"] = who, True
         loose = [t for t in hit if who == "老師" and _no_sentences(t)]
         if loose:
