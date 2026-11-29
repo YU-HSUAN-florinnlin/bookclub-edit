@@ -352,6 +352,15 @@ def test_ps1_bom_crlf_and_steps():
         assert "開發者" not in line or "$Tail" in line or line.startswith("$Tail =") or line.lstrip().startswith("#"), line
 
 
+def test_ps1_math_max_min_not_int32():
+    """裸整數當 [Math]::Max／Min 第一個引數，PowerShell 會選 Int32 多載，超過 2^31 位元組就溢位（Windows 實機抓到）。
+    Mac 沒有 PowerShell，只做文字檢查。"""
+    bad = re.compile(r"\[(?:System\.)?Math\]::(?:Max|Min)\(\s*-?\d+\s*,", re.I)
+    assert bad.search("[Math]::Max(0, $a - $b)") and not bad.search("[Math]::Max([long]0, $a)")
+    for f in shrinktool.WIN_DIR.glob("*.ps1"):
+        assert not bad.search(f.read_text(encoding="utf-8-sig")), f.name
+
+
 # ---------------------------------------------------------------------------
 # 畫面：提醒只在 WSL、桌面沒有檔才給「放到桌面」
 # ---------------------------------------------------------------------------

@@ -281,7 +281,7 @@ try {
     $freeAfter = FreeSpace $vhdx
     Write-Host ''
     Say '縮小完成。' 'Green'
-    Say ("  虛擬硬碟：{0} → {1}（空出 {2}）" -f (Human $before), (Human $after), (Human ([Math]::Max(0, $before - $after))))
+    Say ("  虛擬硬碟：{0} → {1}（空出 {2}）" -f (Human $before), (Human $after), (Human ([Math]::Max([long]0, [long]($before - $after)))))
     Say ("  {0}還剩 {1}" -f $drive, (Human $freeAfter))
     Write-Host ''
     Say '工具已經關掉了，要用的話請重新開（照平常的方式）。'
