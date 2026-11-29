@@ -101,9 +101,10 @@ def _fake_wsl_run(calls, pick_out=None, pick_exc=None):
 
 def test_pick_file_wsl_simulated():
     calls = []
-    got = fileio.pick_file("選影片", method="wsl", run=_fake_wsl_run(calls), which=_which("powershell.exe"))
-    assert got == Path(LINUX_VIDEO)                     # 中文、空白都照原樣轉過來
-    assert calls[0][0] == "/fake/powershell.exe" and calls[1][:2] == ["wslpath", "-u"]
+    got = fileio.pick_file("選影片", method="wsl", run=_fake_wsl_run(calls), which=_which("powershell.exe"),
+                           ismount=lambda p: True, exists=lambda p: True)
+    assert got == Path(LINUX_VIDEO)                     # 中文、空白都照原樣轉過來（槽代號開頭的路徑自己換，不叫 wslpath）
+    assert len(calls) == 1 and calls[0][0] == "/fake/powershell.exe"
     # 按取消
     assert fileio.pick_file("選", method="wsl", run=_fake_wsl_run([], pick_out=fileio.CANCEL_MARK),
                             which=_which("powershell.exe")) is None
@@ -119,6 +120,113 @@ def test_pick_file_wsl_simulated():
         fileio.pick_file("選", run=_fake_wsl_run([]), which=_which())
     except fileio.PickUnavailable:
         pass
+
+
+def _mount_env(mounted, mount_ok=True, mount_exc=None, takes_effect=True):
+    """假的 ismount／exists／run：`mounted` 是已掛上的槽集合；掛載指令回 0 且 `takes_effect` 時才把那一槽加進去
+    （`takes_effect=False` 模擬「指令回 0 但掛到別的發行版，這邊還是沒掛上」）。"""
+    cmds = []
+
+    def run(cmd, **kw):
+        cmds.append(cmd)
+        if mount_exc:
+            raise mount_exc
+        if mount_ok and takes_effect:
+            mounted.add(cmd[-1].split(": /mnt/")[0][-1].lower())
+        return R(0 if mount_ok else 1, "".encode(), b"")
+
+    ismount = lambda p: p.split("/")[2] in mounted
+    exists = lambda p: p.split("/")[2] in mounted
+    return cmds, run, ismount, exists
+
+
+def test_wsl_drive_path_and_automount():
+    w2l = lambda *a, **k: fileio.wsl_to_linux(*a, automount=True, **k)
+    which = _which("wsl.exe")
+    p = "D:\\備份 硬碟\\第二集　全形空白\\讀書會 一.mp4"
+    want = "/mnt/d/備份 硬碟/第二集　全形空白/讀書會 一.mp4"
+    # 已掛上：直接過，不呼叫任何指令
+    cmds, run, ismount, exists = _mount_env({"d"})
+    assert w2l(p, run=run, ismount=ismount, exists=exists, which=which, env={}) == want and not cmds
+    # 小寫槽代號也行；正斜線也行
+    assert w2l("d:/甲/乙.mp4", run=run, ismount=ismount, exists=exists, which=which, env={}) == "/mnt/d/甲/乙.mp4"
+    # 沒掛上 → 呼叫 wsl.exe 掛載 → 成功
+    mounted = set()
+    cmds, run, ismount, exists = _mount_env(mounted)
+    assert w2l(p, run=run, ismount=ismount, exists=exists, which=which, env={}) == want
+    ug = f"-o uid={os.getuid()},gid={os.getgid()}"     # 推論，Windows 實機待驗：掛上後不被 root 擁有
+    assert cmds == [["/fake/wsl.exe", "-u", "root", "-e", "sh", "-c", f"mkdir -p /mnt/d && mount -t drvfs {ug} D: /mnt/d"]]
+    # WSL_DISTRO_NAME：有（安全字元）就加 -d；怪字元就不加、指令照原樣
+    for name, want_d in (("Ubuntu-22.04", ["-d", "Ubuntu-22.04"]), ("Ubuntu_a.b", ["-d", "Ubuntu_a.b"]),
+                         ("Ubuntu;rm -rf", []), ("甲 乙", []), ("", []), (None, [])):
+        cmds, run, ismount, exists = _mount_env(set())
+        e = {} if name is None else {"WSL_DISTRO_NAME": name}
+        w2l("d:\\x.mp4", run=run, ismount=ismount, exists=exists, which=which, env=e)
+        assert cmds[0][:1 + len(want_d)] == ["/fake/wsl.exe", *want_d] and cmds[0][1 + len(want_d):3 + len(want_d)] == ["-u", "root"], cmds
+        assert cmds[0][-1] == f"mkdir -p /mnt/d && mount -t drvfs {ug} D: /mnt/d"   # distro 名稱不進 sh -c 字串
+    # 指令回 0 但這邊還是沒掛上（掛到別的發行版）：要丟錯，不能當成功
+    cmds, run, ismount, exists = _mount_env(set(), takes_effect=False)
+    try:
+        w2l(p, run=run, ismount=ismount, exists=exists, which=which, env={})
+        raise AssertionError("要丟 PickUnavailable")
+    except fileio.PickUnavailable as e:
+        assert cmds and "找不到 D 槽的硬碟" in str(e)
+    # 大寫小寫都掛同一槽
+    cmds, run, ismount, exists = _mount_env(set())
+    w2l("e:\\x.mp4", run=run, ismount=ismount, exists=exists, which=which, env={})
+    assert "E: /mnt/e" in cmds[0][-1]
+    # 掛載失敗、逾時、找不到 wsl.exe：PickUnavailable，訊息有槽代號與白話、結尾請通知開發者
+    for kw, wh in (({"mount_ok": False}, which), ({"mount_exc": subprocess.TimeoutExpired("wsl.exe", 1)}, which),
+                   ({"mount_exc": OSError(8, "Exec format error")}, which), ({}, _which())):
+        cmds, run, ismount, exists = _mount_env(set(), **kw)
+        try:
+            w2l(p, run=run, ismount=ismount, exists=exists, which=wh, env={})
+            raise AssertionError("要丟 PickUnavailable")
+        except fileio.PickUnavailable as e:
+            assert "D 槽" in str(e) and "重新選一次" in str(e) and str(e).endswith("請將錯誤訊息通知開發者。")
+            assert "網頁" not in str(e)
+    # 掛上了但檔案不在（掛載後、或舊的掛載）：白話訊息
+    for mounted in (set(), {"d"}):
+        cmds, run, ismount, _ = _mount_env(mounted)
+        try:
+            w2l(p, run=run, ismount=ismount, exists=lambda x: False, which=which, env={})
+            raise AssertionError("要丟 PickUnavailable")
+        except fileio.PickUnavailable as e:
+            assert "在 D 槽找不到這個檔案" in str(e) and "還插著" in str(e) and str(e).endswith("請將錯誤訊息通知開發者。")
+    # 總開關（1／true／yes，不分大小寫）：不掛載、不呼叫指令；槽已掛上就只換路徑
+    for v in ("1", "true", "TRUE", "Yes", " yes "):
+        cmds, run, ismount, exists = _mount_env({"d"})
+        assert w2l(p, run=run, ismount=ismount, exists=exists, which=which, env={"BOOKCLUB_NO_AUTOMOUNT": v}) == want
+        assert not cmds
+        assert not fileio.automount_enabled({"BOOKCLUB_NO_AUTOMOUNT": v})
+    for v in ("", "0", "no", "false"):
+        assert fileio.automount_enabled({"BOOKCLUB_NO_AUTOMOUNT": v})
+    # 總開關關著、槽沒掛上：不掛載，訊息說明手動掛載（指向 README）
+    cmds, run, ismount, exists = _mount_env(set())
+    try:
+        w2l(p, run=run, ismount=ismount, exists=exists, which=which, env={"BOOKCLUB_NO_AUTOMOUNT": "true"})
+        raise AssertionError("要丟 PickUnavailable")
+    except fileio.PickUnavailable as e:
+        assert not cmds and "README" in str(e) and "手動" in str(e) and str(e).endswith("請將錯誤訊息通知開發者。")
+    # 沒要求掛載（下載資料夾、選資料夾）：照舊叫 wslpath，不掛載
+    calls = []
+    run0 = lambda cmd, **kw: (calls.append(cmd), R(0, b"/x/y\n", b""))[1]
+    assert fileio.wsl_to_linux(p, run=run0, which=which, env={}) == "/x/y" and calls == [["wslpath", "-u", p]]
+    # mount_drive 直接叫：非法槽代號不執行指令
+    for bad in ("", "DD", "1", "d;rm", "Ｄ", " "):
+        cmds, run, *_ = _mount_env(set())
+        assert fileio.mount_drive(bad, run=run, which=which) is False and not cmds
+    # 不是 `X:\`＋路徑的寫法（UNC、只有槽代號、數字槽）走 wslpath 備援，也不掛載
+    for odd in ("\\\\nas\\共用\\影片.mp4", "D:影片.mp4", "1:\\影片.mp4"):
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            return R(0, b"/mnt/x/ok.mp4\n", b"")
+        assert w2l(odd, run=run, ismount=lambda p: False, exists=lambda p: False, which=which, env={}) == "/mnt/x/ok.mp4"
+        assert calls == [["wslpath", "-u", odd]]
+    # 已是 Linux 路徑照舊
+    assert w2l("/home/a/b.mp4", run=None) == "/home/a/b.mp4"
 
 
 def test_pick_one_window_at_a_time():
@@ -529,6 +637,13 @@ def test_mac_picker_kill_switch():
             _os.environ.pop("BOOKCLUB_MAC_PICKER", None)
         else:
             _os.environ["BOOKCLUB_MAC_PICKER"] = old
+
+
+def test_message_stem_no_double_period():
+    e = fileio.PickUnavailable(fileio.drive_missing_message("d"))
+    assert str(e).endswith("。") and not fileio.message_stem(e).endswith("。")
+    assert "。。" not in f"{fileio.message_stem(e)}。改在下面打路徑。"
+    assert fileio.message_stem(fileio.PickUnavailable("沒有句號")) == "沒有句號"
 
 
 def _run_all():
