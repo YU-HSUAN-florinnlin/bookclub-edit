@@ -895,6 +895,20 @@ function fcOutWhen(c) {
   return p && p[0] != null && !c["跨版本"] ? `成品 ${fcSpan(p)}` : "";
 }
 
+// 10-15 宇軒驗證回饋二：這張可能已不在這一頁——照全部算第幾張。11-29 #315：照上一張／下一張走的順序（原片時間）算
+function fcCountText(c) {
+  const nav = fcNavList();
+  const list = nav.some((x) => x.id === c.id) ? nav : fcByTime(fcCards().concat(fcCrossCards()));
+  const idx = list.findIndex((x) => x.id === c.id);
+  return `第 ${idx + 1}／${list.length} 張`;
+}
+// 換分頁、勾「只看要仔細聽的」只改張數：整張重畫會把打字框裡還沒按「確定」的字洗掉
+function fcRenderCount() {
+  const el = document.getElementById("fc-count");
+  const c = fc.cur && fcCard(fc.cur);
+  if (el && c) el.textContent = fcCountText(c);
+}
+
 function fcRenderRight() {
   const box = document.getElementById("fc-right");
   if (!box) return;
@@ -902,11 +916,6 @@ function fcRenderRight() {
   if (!c) { box.innerHTML = `<div class="rv-card empty"><p>這一版沒有任何修改</p></div>`; return; }
   if (fc.fix.open && fc.fix.card !== c.id) fcFixReset();   // 換了一張卡（重新整理後那張不在了）：收起「要修改」
   const it = fcItemOf(c);
-  // 10-15 宇軒驗證回饋二：這張可能已不在這一頁——照全部算第幾張
-  // 11-29 #315：照上一張／下一張走的順序（原片時間）算
-  const nav = fcNavList();
-  const list = nav.some((x) => x.id === c.id) ? nav : fcByTime(fcCards().concat(fcCrossCards()));
-  const idx = list.findIndex((x) => x.id === c.id);
   const canJudge = fcCanJudge(c);
   const canFix = fcCanFix(c, fcOld());   // 10-15 宇軒驗證回饋六：所有卡都能按（10-15 總檢查修正（1015-7）：刪掉／併入的卡除外）
   const abPrev = fcCardAbPlan(c, "上一版");
@@ -919,7 +928,7 @@ function fcRenderRight() {
   const passed = c["狀態"] === FC_ST.OK;
   box.innerHTML = `<article class="rv-card fc-card" data-id="${esc(c.id)}">
       <div class="fc-nav"><button class="ghost small" id="fc-prev" aria-label="上一張">〈 上一張</button>
-        <span class="rv-count">第 ${idx + 1}／${list.length} 張</span><button class="ghost small" id="fc-next" aria-label="下一張">下一張 〉</button></div>
+        <span class="rv-count" id="fc-count">${fcCountText(c)}</span><button class="ghost small" id="fc-next" aria-label="下一張">下一張 〉</button></div>
       <header>${fcChip(c, it)}${when ? `<span class="rv-when">${esc(when)}</span>` : ""}${outWhen ? `<span class="rv-meta fc-outwhen">${esc(outWhen)}</span>` : ""}${c["編號"] ? `<span class="idtag" title="跟 AI 助手溝通用的編號">#${esc(String(c["編號"]))}</span>` : ""}</header>
       ${fcUndoHtml(c)}
       <div class="rv-statebox" id="fc-statebox">${fcStateBoxHtml(c)}</div>
@@ -1118,7 +1127,7 @@ function fcFixHtml(c, it) {
       <div class="rv-row"><button class="ghost small" id="fc-fix-cancel">收起</button></div>`;
   }
   const branch = fcFixBranchHtml(c, it, f.pick);
-  const hasBox = /id="rv-(text|namesay)"/.test(branch);   // 11-29 #318：上面有打字框才叫人去改
+  const hasBox = /<textarea/.test(branch);   // 11-29 #318：上面有打字框才叫人去改
   return `<p class="fc-fixpick">哪裡出問題：<b>${esc(f.pick)}</b> <button class="ghost small" id="fc-fix-repick">改選</button></p>
       ${branch}
       <label class="rv-field">補充（可不填）<input id="fc-fix-extra" value="${esc(f.extra || "")}"></label>
@@ -1485,9 +1494,9 @@ function fcRenderLower() {
   lower.innerHTML = `${nav}${body}`;
   lower.querySelectorAll(".fc-sf button").forEach((b) => b.addEventListener("click", () => fcSetStatusFilter(b.dataset.sf)));
   const typeSel = document.getElementById("fc-type");
-  if (typeSel) typeSel.addEventListener("change", () => { fcTabSet(typeSel.value); fc.sf = null; fcRenderLower(); fcRenderRight(); });
+  if (typeSel) typeSel.addEventListener("change", () => { fcTabSet(typeSel.value); fc.sf = null; fcRenderLower(); fcRenderCount(); });
   const only = document.getElementById("fc-only");
-  if (only) only.addEventListener("change", () => { fcSetOnlyLook(only.checked); fcRenderLower(); fcRenderRight(); });
+  if (only) only.addEventListener("change", () => { fcSetOnlyLook(only.checked); fcRenderLower(); fcRenderCount(); });
   lower.querySelectorAll("#fc-list li[data-id]").forEach((li) => li.addEventListener("click", () => fcSelect(li.dataset.id, !fcCard(li.dataset.id)["跨版本"])));
   lower.querySelectorAll(".fc-u-play").forEach((b) => b.addEventListener("click", () => { const u = flat[Number(b.dataset.i)]; fcPlaySpan(u["成品"][0], u["成品"][1]); }));
   lower.querySelectorAll(".fc-u-go").forEach((b) => b.addEventListener("click", () => {
