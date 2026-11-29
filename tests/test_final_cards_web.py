@@ -1061,6 +1061,13 @@ def test_315_count_stays_and_318_note():
     assert got == {"seen": ["第 1／2 張"] * 5, "next": "P05"}, got
     got = _run_page([{"名稱": "只看目前這張不用仔細聽", "程式": "const ONLY = '1', ID = 'P03';" + sc}], data=d)["只看目前這張不用仔細聽"]
     assert got == {"seen": ["第 2／3 張"] * 5, "next": "P05"}, got
+    follow = _run_page([{"名稱": "清單跟著走", "程式": """await renderFinal(); fcSelect('P02', false);
+          const set = async (st, ok) => { const k = fcCard('P02');
+            H.api["/api/final/card"] = {"卡片": bare(k, {"狀態": st, "已通過的": ok}), "統計": DATA["卡片統計"]};
+            await fcDecide(k, ok ? "通過" : null); };
+          await set("通過", true); const afterPass = fc.sf; fcSetStatusFilter("已通過"); await set("還沒看", false);
+          return {afterPass, afterCancel: fc.sf};""".replace("\n", " ")}], data=d)["清單跟著走"]
+    assert follow == {"afterPass": "還沒看", "afterCancel": "還沒看"}, follow
     note = _run_page([{"名稱": "說明", "程式": """
           await open("學員段落:T005"); await last("fc-fix"); await pick("念錯字"); const text = document.getElementById("fc-right").innerHTML;
           fc.fix.pick = "聲音不像、不自然"; fcRenderRight();

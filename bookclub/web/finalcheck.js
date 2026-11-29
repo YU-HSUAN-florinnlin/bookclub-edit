@@ -1253,6 +1253,8 @@ async function fcDecide(c, result, picks = [], extra = "", cancelRedo = false) {
   // 10-15 宇軒驗證回饋二：通過後留在這張、按鈕變「✓ 已通過（再按取消）」（第 3 步 rvPass 也不跳）；下一張自己按或影片播過去自動換。
   // 只有這張卡不在了（整片退回的待釐清卡通過＝拿掉）才換到第一張
   if (!res["卡片"]) fc.cur = fcFirstId();   // 10-15 總檢查修正（1015-7）：上面清單第一張
+  // 11-29 #315：停在「已通過」時取消通過 → 清單跟著目前這張切過去，才標得出黃底
+  if (result === null && fc.sf === "已通過") fc.sf = fcStatusOf(fcCard(fc.cur) || {});
   fcRenderTop(); fcRenderRight(); fcRenderTimeline(); fcRenderLower();
 }
 
