@@ -146,6 +146,7 @@ function cvUnsplitAsk(r) {
   const list = (head, xs) => (xs && xs.length ? `${head}\n${xs.map((x) => `・${x}`).join("\n")}` : "");
   return [r["老師"] ? "放回後這一段是老師：會照原聲留在成品，不重念。" : "",
     list("切開之後的這些改動會不見：", r["蓋掉"]),
+    cvCollectText(r["收掉"]),
     list("這些不會跟著取消（要取消到清單找那一筆）：", r["留著"])].filter(Boolean).join("\n\n");
 }
 async function cvUnsplit(it) {
@@ -164,7 +165,22 @@ async function cvUnsplit(it) {
   const key = [`學員段落:${r.id}`, `改成老師:${r.id}`].find((k) => cvItem(k));
   if (key && cv.ctx.mode !== "第5步") cvSelect(key, { seek: false });
 }
+// #309：改回學員會收掉「改成老師才補找到」的名字卡；做過決定的先列出來問（純函式在前）
+function cvCollectText(list) {
+  return list && list.length ? `這幾張名字卡是改成老師才補找到的，回到學員後會收掉、第 4 步不處理：\n${list.map((x) => `・${x}`).join("\n")}\n之後照學員段落處理；這位學員保留原聲的話，請看「學員提到名字」清單有沒有這個名字。` : "";
+}
+const cvHasFound = () => cvItems().some((x) => x["補找卡"]);   // 清單上有改成老師才補找到的卡
+async function cvAskCollect(url, body) {
+  if (!cvHasFound()) return true;   // 沒有就不用試跑
+  const { "復原卡": _a, "復原動作": _b, "復原組": _c, ...plain } = body;   // 試跑不記「退回上一步」
+  let r;
+  try { r = await apiPost(url, { ...plain, "試跑收卡": true }); }
+  catch (err) { uiErrorAlert({ title: "沒有成功", message: err.message }); return false; }
+  const message = cvCollectText(r && r["收掉"]);
+  return !message || uiConfirm({ title: "改回學員？", danger: true, ok: "改回學員", cancel: "先不要", message });
+}
 async function cvUndo(key) {
+  if (cvHasFound() && !(await cvAskCollect("/api/review/undo", { "卡": key }))) return;   // 沒有時不多等一拍：連按只送一次
   if (cv.ctx.beforeUndo) cv.ctx.beforeUndo();
   try { await apiPost("/api/review/undo", { "卡": key }); } catch (err) { uiErrorAlert({ title: "沒有成功", message: err.message }); }
   await cvReload();
@@ -291,6 +307,7 @@ function cvBindTools(it) {
   const backStu = document.getElementById("rv-backstu");
   if (backStu) backStu.addEventListener("change", async () => {
     if (!backStu.value) return;
+    if (!(await cvAskCollect("/api/turns/save", { id: it.id, "說話者": backStu.value }))) { backStu.value = ""; return; }
     await cvPost("/api/turns/save", cvUndoable(it, "改說話者", { id: it.id, "說話者": backStu.value }));
     await cvReload();
   });
@@ -1286,6 +1303,9 @@ async function teSave(ctx) {
   if (body.id && CV_KIND_TYPE[body["類型"]]) body = { ...body, "復原卡": `${CV_KIND_TYPE[body["類型"]]}:${body.id}`, "復原動作": "改時間" };
   st.busy = true;
   teRender(ctx);
+  if ((o.api || "/api/review/manual") === "/api/review/manual" && body["類型"] === "學員發言" && !(await cvAskCollect("/api/review/manual", body))) {
+    st.busy = false; teRender(ctx); return;
+  }
   let r;
   try { r = await cvPost(o.api || "/api/review/manual", body); } catch (err) {
     st.busy = false; st.result = { error: err.message }; teRender(ctx); return;

@@ -266,8 +266,9 @@ def _write_back(name: str, data: dict, changes: list[dict]) -> None:
                 box[k] = v
 
 
-def undo(workdir: str | Path, key: str) -> dict:
-    """`POST /api/review/undo`：把這張卡上一個動作改掉的格子寫回舊值。"""
+def undo(workdir: str | Path, key: str, dry_run: bool = False) -> dict:
+    """`POST /api/review/undo`：把這張卡上一個動作改掉的格子寫回舊值。
+    `dry_run`：只回這樣退回會收掉哪幾張做過決定的名字卡。"""
     from bookclub import needs, review
     from bookclub import turns as turns_mod
 
@@ -278,6 +279,12 @@ def undo(workdir: str | Path, key: str) -> dict:
         if rec is None:
             raise ValueError("這張卡沒有可以退回的上一步了（之後又改過，或重新分析過）")
         files = _files(workdir)
+        if dry_run:
+            from bookclub import names
+
+            data = wd.read_json(files["段落"], default={}) or {}
+            _write_back("段落", data, [c for c in rec["格"] if c["格"][0] == "段落"])
+            return {"ok": True, "收掉": names.collect_preview(workdir, data.get("段落") or [])}
         teacher_again: list[str] = []   # 退回成「老師」的段落裡的句子
         for c in rec["格"]:
             old = c["前"] or {}
@@ -297,7 +304,7 @@ def undo(workdir: str | Path, key: str) -> dict:
             from bookclub import names
 
             try:
-                names.append_candidates(workdir, teacher_again)
+                names.append_candidates(workdir, teacher_again, flipped=teacher_again)
             except Exception as exc:  # noqa: BLE001 — 補找失敗不擋退回
                 print(f"⚠️ 退回成老師後補找名字失敗：{type(exc).__name__}")
         drop(workdir, key)

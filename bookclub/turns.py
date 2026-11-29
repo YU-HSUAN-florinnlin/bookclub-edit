@@ -730,13 +730,21 @@ def _recount_people(data: dict) -> None:
 
 
 def save_turn(workdir: str | Path, tid: str, fields: dict) -> dict:
-    """`POST /api/turns/save`：改說話者、校對稿、確認；校對秒數累加。"""
+    """`POST /api/turns/save`：改說話者、校對稿、確認；校對秒數累加。
+    帶 `試跑收卡`（#309）：只回改了說話者會收掉哪幾張做過決定的名字卡，不存。"""
     workdir = Path(workdir)
     with _lock:
         data = wd.read_json(turns_path(workdir))
         t = next((x for x in data["段落"] if x["id"] == tid), None)
         if t is None:
             raise KeyError(f"找不到這一段：{tid}")
+        if fields.get("試跑收卡"):
+            from bookclub import names
+
+            who = str(fields.get("說話者") or t["說話者"])
+            after = [{**x, "說話者": who} if x is t else x for x in data["段落"]]
+            return {"ok": True, "收掉": names.collect_preview(workdir, after)}
+        was_student = t["說話者"] != "老師"
         if "說話者" in fields:
             who = str(fields["說話者"])
             if who == "新學員":
@@ -772,7 +780,8 @@ def save_turn(workdir: str | Path, tid: str, fields: dict) -> dict:
         from bookclub import names
 
         try:
-            added = names.append_candidates(workdir, t.get("句子", []))
+            added = names.append_candidates(workdir, t.get("句子", []),
+                                            flipped=t.get("句子", []) if was_student else ())
         except Exception as exc:   # 補找失敗不要擋住改說話者
             print(f"⚠️ 改成老師後補找名字失敗：{exc}")
     return {"ok": True, "段落": t, "進度": turns_progress(data), "補找到的老師名字": added, "改成老師重念": teacher_item}
@@ -1199,6 +1208,7 @@ def reassign_turns(workdir: str | Path, ids: list[str], who: str) -> dict:
         hit = [t for t in data["段落"] if t["id"] in want]
         if not hit:
             raise KeyError("找不到要改的段落")
+        flipped = [sid for t in hit if t["說話者"] != "老師" for sid in t.get("句子", [])]
         for t in hit:
             t["說話者"], t["說話者是人改的"] = who, True
         loose = [t for t in hit if who == "老師" and _no_sentences(t)]
@@ -1212,13 +1222,13 @@ def reassign_turns(workdir: str | Path, ids: list[str], who: str) -> dict:
 
         teacher_items = _to_teacher_items(workdir, loose)
         try:
-            added = names.append_candidates(workdir, [sid for t in hit for sid in t.get("句子", [])])
+            added = names.append_candidates(workdir, [sid for t in hit for sid in t.get("句子", [])], flipped=flipped)
         except Exception as exc:   # 補找失敗不要擋住改說話者
             print(f"⚠️ 改成老師後補找名字失敗：{exc}")
     return {"ok": True, "說話者": who, "改了幾段": len(hit), "補找到的老師名字": added, "改成老師重念": teacher_items}
 
 
-def mark_student(workdir: str | Path, start: float, end: float, who: str) -> dict:
+def mark_student(workdir: str | Path, start: float, end: float, who: str, dry_run: bool = False) -> dict:
     """`POST /api/turns/mark_student`：用 I／O 標一段改成學員段落（段落分析漏抓、判成老師的學員發言）。
 
     句子中點落在起訖裡的句子切出來成學員段落，原本的段落在句子邊界切開；一句都沒有（例如只有 2 秒、
@@ -1277,6 +1287,10 @@ def mark_student(workdir: str | Path, start: float, end: float, who: str) -> dic
                 continue
             merged.append(t)
         data["段落"] = merged
+        if dry_run:
+            from bookclub import names
+
+            return {"ok": True, "收掉": names.collect_preview(workdir, merged)}
         _recount_people(data)
         wd.write_json(turns_path(workdir), data)
         return {"ok": True, "說話者": who, "段落": [t["id"] for t in merged if id(t) in made_ids]}

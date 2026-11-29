@@ -312,7 +312,7 @@ def no_extend_groups(candidates: list[dict], decisions: dict, ordered: list[dict
     for i, c in enumerate(candidates, start=1):
         i = c.get("id", i)
         d = decisions.get(str(i), {}) or {}
-        if (cut and str(i) in cut) or c.get("同一處") or set(d.get("tags", [])) & SKIP_TAGS:
+        if c.get("收掉") or (cut and str(i) in cut) or c.get("同一處") or set(d.get("tags", [])) & SKIP_TAGS:
             continue
         key = _card_reach(ordered, pos, c)[0]
         if key is None:
@@ -329,6 +329,7 @@ def other_ranges(candidates: list[dict], c: dict, extra=(), ordered: list[dict] 
     10-04 問題 C：給了 `ordered`（全部句子）的話，再加上別張卡「整句換掉」最多會重念到的地方（它的完整句子＋
     前後各一句，含它自己延伸的部分）——不然兩張卡的時間格疊在一起，組裝時長的優先，另一張卡的話會不見。
     跟 c 同一個完整句子的卡（會併成同一筆）不算。保守：別張卡選什麼做法都算。"""
+    candidates = [x for x in candidates if not x.get("收掉") or x is c]
     out = [(float(x["start"]), float(x["end"])) for x in candidates if x is not c]
     if ordered is not None:
         pos = {x["id"]: k for k, x in enumerate(ordered)}
@@ -524,6 +525,8 @@ def build_plan(candidates: list[dict], decisions: dict, sentences: dict[str, dic
         i = c.get("id", i)             # 人工補的名字（覆核工作台「新增修改」）自己帶 id（NM001…）
         d = decisions.get(str(i), {}) or {}
         tags = set(d.get("tags", []))
+        if c.get("收掉"):   # #309：改成老師才補找到、那一段又回到學員：照學員段落處理
+            continue
         if cut and str(i) in cut:
             skipped.append({"候選": i, "原因": CUT_SKIP})
             continue

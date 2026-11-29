@@ -2296,6 +2296,12 @@ class Handler(BaseHTTPRequestHandler):
         pending, self._undo_pending = getattr(self, "_undo_pending", None), None
         path = getattr(self, "_undo_path", None)
         self._undo_path = None
+        settle, self._settle = getattr(self, "_settle", False), False
+        if settle and status == 200 and self.server.has_workdir:
+            try:   # #309：段落回到學員、收掉的名字卡有自己加進排除清單的詞 → 拿掉（要在記「退回上一步」之前）
+                names_mod.settle_collected(self.server.workdir)
+            except Exception as e:  # noqa: BLE001 — 不擋原本的存檔
+                print(f"⚠️ 收掉名字卡的排除清單沒處理成：{type(e).__name__}")
         if status != 200 or path is None or not self.server.has_workdir:
             return payload
         from bookclub import undo
@@ -2317,6 +2323,7 @@ class Handler(BaseHTTPRequestHandler):
         self._undo_pending = None
         step3 = path.startswith(STEP3_WRITES) and path not in STEP3_WRITES_OK
         self._undo_path = path if step3 and path != "/api/review/undo" else None
+        self._settle = step3
         if not (step3 or path == "/api/names/mark"):
             self._route_post_api(path, body)
             return
@@ -2552,7 +2559,8 @@ class Handler(BaseHTTPRequestHandler):
                 from bookclub import undo
 
                 act = {"keep": undo.keep_original, "ai": undo.back_to_ai, "undo": undo.undo}[path.rsplit("/", 1)[1]]
-                self._send_json(200, act(server.workdir, str(body["卡"])))
+                more = {"dry_run": True} if act is undo.undo and body.get("試跑收卡") is True else {}
+                self._send_json(200, act(server.workdir, str(body["卡"]), **more))
             elif path == "/api/review/time":
                 self._send_json(200, rv.add_time(server.workdir, float(body.get("秒數", 0))))
             else:

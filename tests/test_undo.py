@@ -346,7 +346,7 @@ def test_undo_back_to_teacher_rescans_names():
     x.do("改成老師:T005", "改說話者", "/api/turns/save", {"id": "T005", "說話者": "學員2"})
     sents = next(t for t in wd.read_json(turns.turns_path(x.w))["段落"] if t["id"] == "T005")["句子"]
     got, real = [], names.append_candidates
-    names.append_candidates = lambda w, ids, *a: got.append(list(ids)) or 0
+    names.append_candidates = lambda w, ids, *a, **k: got.append(list(ids)) or 0
     try:
         x.post("/api/review/undo", {"卡": "學員段落:T005"})
         assert got == [sents], got

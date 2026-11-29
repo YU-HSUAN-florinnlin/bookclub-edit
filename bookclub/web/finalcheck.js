@@ -364,6 +364,7 @@ function fcUndoHtml(c) {
 async function fcUndo() {
   const u = fc.undo;
   if (!u) return;
+  if (!(await cvAskCollect("/api/turns/save", { id: u.id, "說話者": u.who }))) return;
   const btn = document.getElementById("fc-undo");
   if (btn) { btn.disabled = true; btn.textContent = "復原中…"; }
   try {

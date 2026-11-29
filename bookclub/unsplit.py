@@ -5,7 +5,8 @@
 
 只有放得回去才認得這筆紀錄（`_valid`）：切出來的段落都還在、前後相連、句子與原文沒被搬進搬出、沒伸出原本的範圍，
 逐字稿與代號跟切開時一樣。之後改字、改說話者、改時間、再切等放得回去的改動，併回前列出來讓人確認（`changes`）。
-併回只動段落檔：另外加的剪掉、消音、重念是清單上自己的一筆，不跟著取消；改成老師時補找到的名字候選照舊留著。
+併回只動段落檔：另外加的剪掉、消音、重念是清單上自己的一筆，不跟著取消；改成老師才補找到的名字卡跟著那一段回到
+學員而收掉（`names.collected`，做過決定的列在 `收掉`）。
 """
 
 from __future__ import annotations
@@ -188,8 +189,17 @@ def note(workdir: str | Path, before: list[dict], orig: dict, person: dict | Non
         prune(workdir)
 
 
+def _merged_turns(rec: dict, ts: list[dict]) -> list[dict]:
+    """併回之後的段落（不改傳進來的）。"""
+    at = next(i for i, t in enumerate(ts) if t["id"] == rec["片"][0])
+    return ts[:at] + [copy.deepcopy(rec["原段"])] + ts[at + len(set(rec["片"])):]
+
+
 def changes(workdir: Path, rec: dict, tdata: dict) -> dict:
-    """併回之前要給人看的：`蓋掉`＝切開之後的改動（併回就沒了）；`留著`＝另外加的、不會跟著取消的。"""
+    """併回之前要給人看的：`蓋掉`＝切開之後的改動（併回就沒了）；`留著`＝另外加的、不會跟著取消的；
+    `收掉`＝做過決定、併回後會收掉的名字卡。"""
+    from bookclub import names, review
+
     now = {t["id"]: t for t in tdata.get("段落") or []}
     lost = [x for r in (rec.get("再切前") or {}).values() for x in r["改過"]]
     lost += [_label(now[i], x) for i in rec["片"] for x in _piece_changes(now[i], rec["段"][i])]
@@ -200,10 +210,14 @@ def changes(workdir: Path, rec: dict, tdata: dict) -> dict:
             for i, (label, s, e) in _decisions(workdir).items()
             if i not in set(rec.get("決定") or []) and min(e, b) - max(s, a) > 0]
     sents = set(rec["原段"].get("句子") or [])
-    added = [c for c in _name_cands(workdir)[rec.get("名字候選數", 0):] if c.get("sentence_id") in sents]
-    if added and rec.get("名字候選數") is not None:   # 切開後改成老師時補找到的：併回不會拿掉，第 4 步照那張卡處理
+    cands = _name_cands(workdir)
+    after = _merged_turns(rec, tdata.get("段落") or [])
+    gone = names.collected(workdir, cands, wd.read_json(review.name_decisions_path(workdir), default={}) or {}, after)
+    added = [i for i, c in enumerate(cands, start=1)
+             if i > rec.get("名字候選數", 0) and c.get("sentence_id") in sents and i not in gone]
+    if added and rec.get("名字候選數") is not None:   # 切開後別的補找加的：併回不會拿掉，第 4 步照那張卡處理
         kept.append(f"切開之後補找到的 {len(added)} 處「老師提到名字」：名字卡還在，併回後請到清單看")
-    return {"蓋掉": lost, "留著": kept}
+    return {"蓋掉": lost, "留著": kept, "收掉": names.collect_preview(workdir, after)}
 
 
 def annotate(workdir: str | Path, items: list[dict]) -> None:
@@ -231,15 +245,14 @@ def merge_back(workdir: str | Path, tid: str, *, seen: list | None = None, dry_r
             ch = changes(workdir, rec, data)
             orig = rec["原段"]
             teacher = orig.get("說話者") == "老師"
-            must = ch["蓋掉"] + ch["留著"] + (["老師"] if teacher else [])
+            must = ch["蓋掉"] + ch["留著"] + ch["收掉"] + (["老師"] if teacher else [])
             if dry_run:
                 return {"ok": True, **ch, "老師": teacher, "要確認": must}
             if must and list(seen or []) != must:
                 raise ValueError(CHANGED)
             gone = set(rec["片"])
             ts = data["段落"]
-            at = next(i for i, t in enumerate(ts) if t["id"] == rec["片"][0])
-            data["段落"] = ts[:at] + [copy.deepcopy(orig)] + ts[at + len(gone):]
+            data["段落"] = _merged_turns(rec, ts)
             if rec.get("原學員") is not None:   # 那位學員的段落都改掉過：本名、代號等照切開時的放回
                 data.setdefault("學員", {}).setdefault(orig["說話者"], copy.deepcopy(rec["原學員"]))
             turns_mod._recount_people(data)

@@ -440,7 +440,7 @@ def topic_names(w: Path, f: Filter, out: list[str], recompute: bool = False) -> 
     out.append(f"名字候選 {len(rows)} 筆（含人工補的）")
     for row in rows:
         if f.ok(row):
-            out.append(fmt_row(row, ("id", "start", "end", "同一處", "同一張卡", "決定.做法", "決定.已確認", "決定.tags",
+            out.append(fmt_row(row, ("id", "start", "end", "收掉", "同一處", "同一張卡", "決定.做法", "決定.已確認", "決定.tags",
                                      "老師整段", "建議做法")))
     plan = _read(w / "生成" / "名字處理計畫.json")
     if plan:

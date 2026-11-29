@@ -1086,7 +1086,7 @@ def _unchanged_sources(workdir: Path) -> list[dict]:
         seen: dict[str, dict] = {}
         for i, c in enumerate(cands, start=1):
             cid = str(c.get("id") or i)
-            if c.get("同一處") or not set((decs.get(cid) or {}).get("tags") or []) & SKIP_TAGS:
+            if c.get("收掉") or c.get("同一處") or not set((decs.get(cid) or {}).get("tags") or []) & SKIP_TAGS:
                 continue
             card = cards.get(cid, cid)
             if card in seen:   # 同一張卡片（同一句同代號）的另一處：併成一列
