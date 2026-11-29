@@ -99,7 +99,7 @@ README 的例子用 `~/bookclub-edit`，夥伴放在別的位置時照查到的�
 6. **夥伴說要退出（拔）外接硬碟時**（Windows／WSL2）：先查 `http://localhost:8766/api/run/status`，`忙碌中` 是 `null`、`第4步執行中` 是 `false`
    才繼續；在忙就告訴夥伴等它做完，不要關、不替他按停止。沒有回應不等於工具沒開（可能改過連接埠、被擋住或忙到沒回應）：
    先問夥伴有沒有在做事，他明確說沒有才繼續，否則停下來、什麼都不關。
-   接著用一般結束訊號結束 `bookclub serve`，請他等約 30 秒再按「安全退出」。還是退不出，才在 Windows 執行 `wsl --shutdown`
+   接著用一般結束訊號結束 `bookclub serve`，請他等約 30 秒再按「安全退出」。還是退不出，才在 Windows 的 PowerShell 執行 `wsl --shutdown`
    （會關掉所有 WSL 程式，執行前先說；你自己是在 WSL 裡跑的話，先說明對話會中斷）。細節見 README「之後每次要用工具」。
 
 終端機指令（`bookclub run analyze`、`run execute`、`gen teacher`、`render video` 等）是測試與除錯用的，

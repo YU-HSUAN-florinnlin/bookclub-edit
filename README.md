@@ -234,7 +234,7 @@ wsl -d Ubuntu -- bash -lc 'cd ~/bookclub-edit && setsid nohup .venv/bin/bookclub
   1. 查 <http://localhost:8766/api/run/status>（Windows 這邊用 `curl.exe -s`）：`忙碌中` 要是 `null`、`第4步執行中` 要是 `false`。在忙就告訴使用者在做哪一種事、等它做完，**不要關**，也不要替使用者按停止。沒有回應時，不要當成工具沒開（可能改過連接埠、被擋住或忙到沒回應）：先問使用者工具現在有沒有在做事，使用者明確說沒有才繼續，否則停下來、什麼都不關。
   2. 用一般的結束訊號結束 `bookclub serve`（不要一開始就強制）。被 Claude Code 的安全機制擋下時，照〈更新到新版本〉第 2 步，請使用者自己打 `kill <編號>`。
   3. 請使用者等約 30 秒再按「安全退出」。
-  4. 還是退不出，才在 Windows 執行 `wsl --shutdown`。執行前跟使用者說：這會關掉所有在 Ubuntu 裡跑的程式。Claude 自己是在 Ubuntu 裡跑的話，要先說明這個對話會跟著中斷。
+  4. 還是退不出，才在 Windows 的 PowerShell 執行 `wsl --shutdown`。執行前跟使用者說：這會關掉所有在 Ubuntu 裡跑的程式。Claude 自己是在 Ubuntu 裡跑的話，要先說明這個對話會跟著中斷。
 - 這個做法 Windows 實機還沒驗過（待辦 #242）。
 - 要用登入模式（`bash -lc`）啟動，伺服器才會讀到寫在 `~/.profile` 的 Groq 金鑰。讀不到時網頁「總覽」會提醒。
 - 網頁的訊息記在 `~/讀書會剪輯資料/serve.log`。
