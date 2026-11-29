@@ -206,11 +206,15 @@ function fcIsPassed(c) {
   if (typeof c["已通過的"] === "boolean") return c["已通過的"];
   return !c["跨版本"] && (c["狀態"] === FC_ST.OK || (!!c["這一版沒處理到"] && c["上一版已通過"] !== false));
 }
-// （純函式）兩個清單：{todo: 還要確認的, passed: 已通過的}，各自照原片時間排（沒有原片時間的排最後）
-function fcSplitLists(cards) {
+// （純函式）照原片時間排（沒有原片時間的排最後；同時間照原本順序）
+function fcByTime(cards) {
   const at = (c) => (c["原片"] && c["原片"][0] != null ? c["原片"][0] : Infinity);
-  const sort = (l) => l.map((c, i) => [c, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]);
-  return { todo: sort(cards.filter((c) => !fcIsPassed(c))), passed: sort(cards.filter(fcIsPassed)) };
+  return cards.map((c, i) => [c, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]);
+}
+// （純函式）兩個清單：{todo: 還要確認的, passed: 已通過的}，各自照原片時間排
+function fcSplitLists(cards) {
+  const all = fcByTime(cards);
+  return { todo: all.filter((c) => !fcIsPassed(c)), passed: all.filter(fcIsPassed) };
 }
 function fcPickTab(tabs, want) { return tabs.some((t) => t.id === want) ? want : FC_TAB_ALL; }
 const FC_TAB_KEY = "fc-tab";
@@ -228,20 +232,27 @@ function fcCard(id) { return fcCards().find((c) => c.id === id) || fcCrossCards(
 function fcTabs() { return fcTabList(fcCards(), (fc.data["不修改"] || []).length, fc.data["需留意"], fcCrossCards()); }
 function fcTab() { return fcPickTab(fcTabs(), fcTabGet()); }
 // 10-15 宇軒驗證回饋六：目前這一頁的兩個清單——上面「還要確認的」（開了「只看要仔細聽的」再篩一次）、下面「已通過的」
-function fcLists() {
+function fcTabCards() {
   const t = fcTabs().find((x) => x.id === fcTab());
-  const sp = fcSplitLists(t && !t["清單外"] ? t.cards : fcCards().concat(fcCrossCards()));
+  return t && !t["清單外"] ? t.cards : fcCards().concat(fcCrossCards());
+}
+function fcLists() {
+  const sp = fcSplitLists(fcTabCards());
   return { todo: fcOnlyLook() ? sp.todo.filter((c) => c["要人聽"]) : sp.todo, passed: sp.passed };
 }
 function fcShown() { return fcLists().todo; }
-// 上一張／下一張走的順序：上面清單從頭到尾，接下面清單從頭到尾
-function fcNavList() { const l = fcLists(); return l.todo.concat(l.passed); }
+// 11-29 #315：「第 N 張」與上一張／下一張的順序固定照原片時間（不分兩個清單），通過、取消通過、退回都不改變第 N。
+// 「只看要仔細聽的」只看卡片本身要不要聽（跟通過與否無關）；目前這張一定留著
+function fcNavList() {
+  const all = fcByTime(fcTabCards());
+  return fcOnlyLook() ? all.filter((c) => c["要人聽"] || c.id === fc.cur) : all;
+}
 
 // （純函式）上一張／下一張：目前這張在清單裡就照順序（到頭／到尾停在原地）；不在（影片播到別頁的那張）就照成品時間找——
 // 10-15 宇軒驗證回饋六：只拿這一版的卡比（跨版本卡的成品時間是舊版的）；清單照原片時間排、不一定照成品時間，所以找最近的那一張
-// 10-15 總檢查修正（1015-7）：todoN＝上面清單有幾張（list 的前 todoN 張）。照時間找不到（影片在所有卡之後／之前）時，
-// 往後退到「上面清單」最後一張（以前退到 list 最後一張＝下面清單的最後一張，一按就跳過整個還要確認的）、往前退到第一張
-function fcStepPick(list, curId, t, dir, todoN = null) {
+// 10-15 總檢查修正（1015-7）：照時間找不到（影片在所有卡之後／之前）時，往後退到 endId（還要確認的最後一張；
+// 沒給或不在清單裡＝清單最後一張）、往前退到第一張
+function fcStepPick(list, curId, t, dir, endId = null) {
   if (!list.length) return null;
   const i = list.findIndex((x) => x.id === curId);
   if (i >= 0) return list[Math.max(0, Math.min(list.length - 1, i + dir))].id;
@@ -253,7 +264,7 @@ function fcStepPick(list, curId, t, dir, todoN = null) {
     if (dir > 0 && a > t + 0.05 && (!best || a < at(best))) best = x;
     if (dir < 0 && a < t - 0.05 && (!best || a >= at(best))) best = x;
   }
-  const lastTodo = todoN != null && todoN > 0 ? list[Math.min(todoN, list.length) - 1] : list[list.length - 1];
+  const lastTodo = list.find((x) => x.id === endId) || list[list.length - 1];
   return (best || (dir > 0 ? lastTodo : list[0])).id;
 }
 
@@ -600,7 +611,7 @@ async function fcReload() {
 
 // 10-15 總檢查修正（1015-7）：一開啟、切版本、目前這張不見了，預設黃底＝上一張／下一張走的順序的第一張（上面「還要確認的」第一張；
 // 上面空了就是「已通過的」第一張）。以前是「這一版第一張還沒看的」，最新版只有跨版本卡、沿用卡時落在「已通過的」第一張
-function fcFirstId() { return (fcNavList()[0] || fcCards()[0] || {}).id || null; }
+function fcFirstId() { const l = fcLists(); return (l.todo[0] || l.passed[0] || fcCards()[0] || {}).id || null; }
 
 function fcRenderAll() {
   fcRenderTop();
@@ -893,6 +904,20 @@ function fcOutWhen(c) {
   return p && p[0] != null && !c["跨版本"] ? `成品 ${fcSpan(p)}` : "";
 }
 
+// 10-15 宇軒驗證回饋二：這張可能已不在這一頁——照全部算第幾張。11-29 #315：照上一張／下一張走的順序（原片時間）算
+function fcCountText(c) {
+  const nav = fcNavList();
+  const list = nav.some((x) => x.id === c.id) ? nav : fcByTime(fcCards().concat(fcCrossCards()));
+  const idx = list.findIndex((x) => x.id === c.id);
+  return `第 ${idx + 1}／${list.length} 張`;
+}
+// 換分頁、勾「只看要仔細聽的」只改張數：整張重畫會把打字框裡還沒按「確定」的字洗掉
+function fcRenderCount() {
+  const el = document.getElementById("fc-count");
+  const c = fc.cur && fcCard(fc.cur);
+  if (el && c) el.textContent = fcCountText(c);
+}
+
 function fcRenderRight() {
   const box = document.getElementById("fc-right");
   if (!box) return;
@@ -900,11 +925,6 @@ function fcRenderRight() {
   if (!c) { box.innerHTML = `<div class="rv-card empty"><p>這一版沒有任何修改</p></div>`; return; }
   if (fc.fix.open && fc.fix.card !== c.id) fcFixReset();   // 換了一張卡（重新整理後那張不在了）：收起「要修改」
   const it = fcItemOf(c);
-  // 10-15 宇軒驗證回饋二：這張可能已不在這一頁——照全部算第幾張
-  // 10-15 宇軒驗證回饋六：照上一張／下一張走的順序（上面清單接下面清單）算
-  const nav = fcNavList();
-  const list = nav.some((x) => x.id === c.id) ? nav : fcCards().concat(fcCrossCards());
-  const idx = list.findIndex((x) => x.id === c.id);
   const canJudge = fcCanJudge(c);
   const canFix = fcCanFix(c, fcOld());   // 10-15 宇軒驗證回饋六：所有卡都能按（10-15 總檢查修正（1015-7）：刪掉／併入的卡除外）
   const abPrev = fcCardAbPlan(c, "上一版");
@@ -916,7 +936,7 @@ function fcRenderRight() {
   const passed = c["狀態"] === FC_ST.OK;
   box.innerHTML = `<article class="rv-card fc-card" data-id="${esc(c.id)}">
       <div class="fc-nav"><button class="ghost small" id="fc-prev" aria-label="上一張">〈 上一張</button>
-        <span class="rv-count">第 ${idx + 1}／${list.length} 張</span><button class="ghost small" id="fc-next" aria-label="下一張">下一張 〉</button></div>
+        <span class="rv-count" id="fc-count">${fcCountText(c)}</span><button class="ghost small" id="fc-next" aria-label="下一張">下一張 〉</button></div>
       <header>${fcChip(c, it)}${when ? `<span class="rv-when">${esc(when)}</span>` : ""}${outWhen ? `<span class="rv-meta fc-outwhen">${esc(outWhen)}</span>` : ""}${c["編號"] ? `<span class="idtag" title="跟 AI 助手溝通用的編號">#${esc(String(c["編號"]))}</span>` : ""}</header>
       ${fcUndoHtml(c)}${fcUnsplitHtml(c)}
       <div class="rv-statebox" id="fc-statebox">${fcStateBoxHtml(c)}</div>
@@ -1120,9 +1140,12 @@ function fcFixHtml(c, it) {
       <div class="rv-field rv-choices fc-fixopts">${opts.map((o) => `<label class="rv-radio"><input type="radio" name="fc-fix-opt" class="fc-fix-opt" value="${esc(o)}"> ${esc(o)}</label>`).join("")}</div>
       <div class="rv-row"><button class="ghost small" id="fc-fix-cancel">收起</button></div>`;
   }
+  const branch = fcFixBranchHtml(c, it, f.pick);
+  const hasBox = /<textarea/.test(branch);   // 11-29 #318：上面有打字框才叫人去改
   return `<p class="fc-fixpick">哪裡出問題：<b>${esc(f.pick)}</b> <button class="ghost small" id="fc-fix-repick">改選</button></p>
-      ${fcFixBranchHtml(c, it, f.pick)}
+      ${branch}
       <label class="rv-field">補充（可不填）<input id="fc-fix-extra" value="${esc(f.extra || "")}"></label>
+      <p class="rv-meta">只記成備註，AI 不會照這段話修改。${hasBox ? "要改字請直接改上面框裡的字。" : ""}</p>
       ${f.err ? `<p class="rv-warnline">${esc(f.err)}</p>` : ""}
       ${fcFixRecords(c, fcOld()) ? "" : `<p class="rv-meta">這一張還沒做進成品，按「確定」只會套用修改</p>`}
       <div class="rv-row"><button class="primary small" id="fc-fix-go" ${f.busy ? "disabled" : ""}>${f.busy ? "存檔中…" : "確定"}</button>
@@ -1244,6 +1267,8 @@ async function fcDecide(c, result, picks = [], extra = "", cancelRedo = false) {
   // 10-15 宇軒驗證回饋二：通過後留在這張、按鈕變「✓ 已通過（再按取消）」（第 3 步 rvPass 也不跳）；下一張自己按或影片播過去自動換。
   // 只有這張卡不在了（整片退回的待釐清卡通過＝拿掉）才換到第一張
   if (!res["卡片"]) fc.cur = fcFirstId();   // 10-15 總檢查修正（1015-7）：上面清單第一張
+  // 11-29 #315：停在「已通過」時取消通過 → 清單跟著目前這張切過去，才標得出黃底
+  if (result === null && fc.sf === "已確認") fc.sf = fcStatusOf(fcCard(fc.cur) || {});
   fcRenderTop(); fcRenderRight(); fcRenderTimeline(); fcRenderLower();
 }
 
@@ -1258,10 +1283,11 @@ function fcSelect(id, seek = true) {
   fcMarkRow();
 }
 
-// 10-15 宇軒驗證回饋六：走上面清單接下面清單（fcNavList）；到頭／到尾停在原地；跨版本卡影片不跳（成品時間是舊版的，跟點清單一樣）
-// 10-15 總檢查修正（1015-7）：照時間找不到時往後退到上面清單最後一張（fcStepPick 的 todoN）
+// 11-29 #315：照原片時間走（fcNavList）；到頭／到尾停在原地；跨版本卡影片不跳（成品時間是舊版的，跟點清單一樣）
+// 10-15 總檢查修正（1015-7）：照時間找不到時往後退到上面清單最後一張（fcStepPick 的 endId）
 function fcStep(dir) {
-  const k = fcStepPick(fcNavList(), fc.cur, fc.video ? fc.video.currentTime : 0, dir, fcLists().todo.length);
+  const todo = fcLists().todo;
+  const k = fcStepPick(fcNavList(), fc.cur, fc.video ? fc.video.currentTime : 0, dir, todo.length ? todo[todo.length - 1].id : null);
   if (k && k !== fc.cur) {
     fcSelect(k, !(fcCard(k) || {})["跨版本"]);
     // 1025-3：上一張／下一張走到的卡不在目前篩的那一格（例如從「還沒看」走到已通過的）→ 篩選跟著換到那一格，清單才標得出黃底
@@ -1484,9 +1510,9 @@ function fcRenderLower() {
   lower.innerHTML = `${nav}${body}`;
   lower.querySelectorAll(".fc-sf button").forEach((b) => b.addEventListener("click", () => fcSetStatusFilter(b.dataset.sf)));
   const typeSel = document.getElementById("fc-type");
-  if (typeSel) typeSel.addEventListener("change", () => { fcTabSet(typeSel.value); fc.sf = null; fcRenderLower(); });
+  if (typeSel) typeSel.addEventListener("change", () => { fcTabSet(typeSel.value); fc.sf = null; fcRenderLower(); fcRenderCount(); });
   const only = document.getElementById("fc-only");
-  if (only) only.addEventListener("change", () => { fcSetOnlyLook(only.checked); fcRenderLower(); });
+  if (only) only.addEventListener("change", () => { fcSetOnlyLook(only.checked); fcRenderLower(); fcRenderCount(); });
   lower.querySelectorAll("#fc-list li[data-id]").forEach((li) => li.addEventListener("click", () => fcSelect(li.dataset.id, !fcCard(li.dataset.id)["跨版本"])));
   lower.querySelectorAll(".fc-u-play").forEach((b) => b.addEventListener("click", () => { const u = flat[Number(b.dataset.i)]; fcPlaySpan(u["成品"][0], u["成品"][1]); }));
   lower.querySelectorAll(".fc-u-go").forEach((b) => b.addEventListener("click", () => {

@@ -171,7 +171,8 @@ class Closed(Exception):
 
 CLOSED_MSG = "這支影片已結案，這裡只能看紀錄。"
 # 已結案時照樣放行的 POST（不寫這個工作區）：結案框（再存一份紀錄）、切換／開始別的專案、設定包、複製工作、給新影片的選檔
-CLOSED_POST_OK = ("/api/close/", "/api/projects/", "/api/handoff/import/", "/api/handoff/clean-episode")
+CLOSED_POST_OK = ("/api/close/", "/api/projects/", "/api/handoff/import/", "/api/handoff/clean-episode",
+                  "/api/shrink-tool/")   # #290：放到桌面不碰工作區
 CLOSED_POST_OK_EXACT = ("/api/profile/import", "/api/copy/cancel", "/api/pick/forget")
 # 已結案時擋的 GET（會在工作區裡切試聽檔、寫匯出檔）
 CLOSED_GET_BLOCK = ("/api/final/clip", "/api/final/vclip")   # 10-23：匯出覆核結果刪了（交接打包取代）
@@ -1106,7 +1107,7 @@ class BookclubServer(ThreadingHTTPServer):
             p = fileio.pick_file(title or PICK_TITLES[purpose])
         except fileio.PickUnavailable as e:
             fileio.timing_log(f"叫不起來，退回網頁瀏覽（{time.time() - t0:.1f} 秒）")
-            return {"退回網頁": True, "說明": f"{e}。改用下面的資料夾瀏覽選檔案。"}
+            return {"退回網頁": True, "說明": f"{fileio.message_stem(e)}。改用下面的資料夾瀏覽選檔案。"}
         fileio.timing_log(f"這次請求共 {time.time() - t0:.1f} 秒（含人在視窗裡選的時間）")
         if p is None:
             return {"取消": True, "退回網頁": True,
@@ -1688,7 +1689,7 @@ class BookclubServer(ThreadingHTTPServer):
             try:
                 p = fileio.pick_file("選從雲端空間下載的交接包（zip）", exts=(".zip",))
             except fileio.PickUnavailable as e:
-                return {"退回網頁": True, "說明": f"{e}。改在下面打交接包的完整路徑。"}
+                return {"退回網頁": True, "說明": f"{fileio.message_stem(e)}。改在下面打交接包的完整路徑。"}
             if p is None:
                 return {"取消": True}
         if p.suffix.lower() != ".zip" or not p.is_file():
@@ -1785,7 +1786,28 @@ class BookclubServer(ThreadingHTTPServer):
             state.update({"沒有專案": True, "workdir": None, "video": {}, "substeps": {}, "proofread": {}})
         # 1015-8（#236：更新指令判斷能不能自己關網頁）：第 4 步有沒有在跑。只讀記憶體裡的 exec_state，不升級、不寫檔
         state["第4步執行中"] = self.exec_running()
+        # #290 審查：Windows 一鍵「縮小虛擬硬碟」要知道工具是不是在做任何會被 wsl --shutdown 打斷的事（不只第 4 步）
+        state["忙碌中"] = self.tool_busy()
         return state
+
+    def tool_busy(self) -> str | None:
+        """工具正在做哪一類事（會被關掉 Ubuntu 打斷的）；沒有＝None。只讀，沿用其他地方的判斷，不拿 pick_lock 以外的鎖。"""
+        if self.exec_running():
+            return "第 4 步"
+        if self.run_status_running():
+            return "影片分析"
+        if self._rescan_running():
+            return "找名字（重新掃描）"
+        with self.pick_lock:
+            if self.final_exporting or self.exporting:
+                return "輸出成品"
+            if any(getattr(j, "running", False) for j in self.copy_jobs.values()):
+                return "複製檔案"
+            if self.close_job is not None and self.close_job.running:
+                return "結案打包"
+        if self.handoff_running():
+            return "交接打包或匯入"
+        return None
 
     def start_execute(self, opts: dict) -> dict:
         """第 4 步「開始執行」：背景跑 `execute.run_execute`（老師名字 → 學員重念 → 組裝）。"""
@@ -2231,6 +2253,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, server.close_locations())
         elif path == "/api/run/status":
             self._send_json(200, server.run_status())
+        elif path == "/api/shrink-tool":   # #290：WSL 上要不要顯示「縮小虛擬硬碟」提醒、桌面上有沒有那個檔（只讀）
+            from bookclub import shrinktool
+
+            self._send_json(200, shrinktool.status())
         elif path == "/api/execute":
             _needs_ensure(server)   # 10-14 第5步2.0 第1段
             self._send_json(200, server.exec_status())
@@ -2397,6 +2423,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/close/clean":   # 1015-8 第 3 段：清空間（再確認 → 搬 → 刪）、繼續清
             self._send_json(200, server.close_clean(body))
+            return
+        if path == "/api/shrink-tool/install":   # #290：把「縮小虛擬硬碟」放到 Windows 桌面（只在 WSL）
+            from bookclub import shrinktool
+
+            try:
+                self._send_json(200, shrinktool.put_on_desktop())
+            except shrinktool.ShrinkToolError as e:
+                raise Unexpected(str(e)) from None
             return
         if path.startswith("/api/handoff/"):   # 33 號設計 #257–#260：接力交接
             routes = {"/api/handoff/pick-folder": lambda: server.handoff_pick_folder(),

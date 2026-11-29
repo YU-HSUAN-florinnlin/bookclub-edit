@@ -62,7 +62,7 @@ _PURE = (_ESC + _const(FCJS, "FC_AB_CONTEXT") + _const(FCJS, "FC_ST") + _const(F
          + _fn(FCJS, "fcShortStamp") + _fn(FCJS, "fcCardLabel") + _fn(FCJS, "fcReasonText") + _fn(FCJS, "fcStatusLine") + _fn(FCJS, "fcLeftCount") + _fn(FCJS, "fcOldRedoCount")
          + _const(FCJS, "FC_NO_REASON") + _fn(FCJS, "fcWhyLine") + _fn(FCJS, "fcSharedLine") + _fn(FCJS, "fcRedoCount")
          + _const(FCJS, "FC_NOTE_FIELDS") + _fn(FCJS, "fcNoteOnly")
-         + _fn(FCJS, "fcTabList") + _fn(FCJS, "fcIsPassed") + _fn(FCJS, "fcStatusOf") + _fn(FCJS, "fcStatusGroups") + _fn(FCJS, "fcSplitLists") + _fn(FCJS, "fcPickTab") + _fn(FCJS, "fcStepPick") + _fn(FCJS, "fcFixPrefill")
+         + _fn(FCJS, "fcTabList") + _fn(FCJS, "fcIsPassed") + _fn(FCJS, "fcStatusOf") + _fn(FCJS, "fcStatusGroups") + _fn(FCJS, "fcByTime") + _fn(FCJS, "fcSplitLists") + _fn(FCJS, "fcPickTab") + _fn(FCJS, "fcStepPick") + _fn(FCJS, "fcFixPrefill")
          + _fn(FCJS, "fcSrcTime") + _fn(FCJS, "fcOutTime") + _fn(FCJS, "fcGotoOut") + _fn(FCJS, "fcPadOf") + _fn(FCJS, "fcVclip") + _fn(FCJS, "fcCardAbPlan")
          + _fn(FCJS, "fcOrigText") + _fn(FCJS, "fcCardTextHtml")
          + _fn(FCJS, "fcVersionText") + _fn(FCJS, "fcVersionMenuHtml") + _fn(FCJS, "fcCanJudge"))
@@ -984,7 +984,7 @@ def test_feedback6_fix_lists_and_nav():
           await renderFinal();
           const nav = fcNavList().map((c) => c.id);
           const v = document.getElementById("fc-video"); v.currentTime = 123;
-          fc.cur = "X39"; fcMarkRow(); fcStep(1); const a = fc.cur, aSeek = v.currentTime;
+          fc.cur = "X09"; fcMarkRow(); fcStep(1); const a = fc.cur, aSeek = v.currentTime;
           const curRows = [...document.querySelectorAll("li.cur")].map((li) => li.dataset.id);
           fcStep(-1); const b = fc.cur, bSeek = v.currentTime;
           const curRows2 = [...document.querySelectorAll("li.cur")].map((li) => li.dataset.id);
@@ -1015,13 +1015,14 @@ def test_feedback6_fix_lists_and_nav():
     assert x["open"] is False
     # 沿用卡（這一版沒處理到）：照回饋四那條路，不帶版本
     assert got["沿用卡要修改"]["log"] == [["POST", "/api/final/card", {"id": "P03", "結果": "退回", "選項": ["聲音不像、不自然"], "補充": ""}]]
-    # 4. 上一張／下一張：上面最後一張 → 下面第一張；再上一張回上面最後一張（跨版本卡，影片不跳）；到頭到尾停住；黃底兩個清單都標
+    # 4. 上一張／下一張（#315）：兩個清單合起來照原片時間走（跨版本卡，影片不跳）；到頭到尾停住；黃底跟著走
     n = got["上一張下一張"]
     assert "錯誤" not in n, n
-    assert n["nav"] == [f"X{i:02d}" for i in range(40)] + [f"P{i:02d}" for i in range(10)]
-    assert n["a"] == "P00" and n["curRows"] == ["P00"]
-    assert n["b"] == "X39" and n["bSeek"] == 123 and n["curRows2"] == ["X39"]   # 黃底只有一張（假瀏覽器分不出在哪個清單，靠 id）
-    assert n["c"] == "X00" and n["e"] == "P09"
+    merged = [x for i in range(10) for x in (f"X{i:02d}", f"P{i:02d}")] + [f"X{i:02d}" for i in range(10, 40)]
+    assert n["nav"] == merged
+    assert n["a"] == "P09" and n["curRows"] == ["P09"]
+    assert n["b"] == "X09" and n["bSeek"] == 123 and n["curRows2"] == ["X09"]   # 黃底只有一張（假瀏覽器分不出在哪個清單，靠 id）
+    assert n["c"] == "X00" and n["e"] == "X39"
     # 舊版：同樣兩個清單、「要修改」能按，送出帶那一版的版本號
     old = _version_data(old=True)
     for c in old["卡片"]:
@@ -1037,6 +1038,44 @@ def test_feedback6_fix_lists_and_nav():
     assert 'data-sf="還沒看"' in o["lower"] and 'data-tab="還沒看完"' not in o["lower"] and "fc-vtag" not in o["lower"]
     assert not re.search(r'id="fc-fix"[^>]*disabled', o["right"]) and "回到最新一版" not in o["right"]
     assert o["log"] == [["POST", "/api/final/card", {"id": o["id"], "結果": "退回", "選項": ["聲音不像、不自然"], "補充": "", "版本": 1}]], o["log"]
+
+
+def test_315_count_stays_and_318_note():
+    """#315：通過、取消通過、退回都不改變「第 N／M 張」（含「只看要仔細聽的」開著）；#318：補充下面的說明照有沒有打字框。"""
+    if not NODE:
+        return
+    d = _shape_6()
+    d["跨版本卡片"] = []
+    for c in d["卡片"]:
+        c.update({"狀態": "還沒看", "這一版沒處理到": False, "上一版已通過": None, "範圍外改了": False, "已通過的": False, "要人聽": c["id"] in ("P02", "P05")})
+    sc = """%s LS.store["fc-only-look"] = ONLY; await renderFinal(); fcSelect(ID, false);
+          const count = () => /第 \\d+／\\d+ 張/.exec(document.getElementById("fc-right").innerHTML)[0];
+          const seen = [count()];
+          for (const [st, ok] of [["通過", true], ["還沒看", false], ["退回", false], ["通過", true]]) {
+            const k = fcCard(ID);
+            H.api["/api/final/card"] = {"卡片": bare(k, {"狀態": st, "已通過的": ok}), "統計": DATA["卡片統計"]};
+            await fcDecide(k, ok ? "通過" : null); seen.push(count());
+          }
+          fcStep(1); return {seen, next: fc.cur};""" % _LS.replace("\n", " ")
+    got = _run_page([{"名稱": "全部", "程式": "const ONLY = '0', ID = 'P02';" + sc}], data=d)["全部"]
+    assert got == {"seen": ["第 3／10 張"] * 5, "next": "P03"}, got
+    got = _run_page([{"名稱": "只看", "程式": "const ONLY = '1', ID = 'P02';" + sc}], data=d)["只看"]
+    assert got == {"seen": ["第 1／2 張"] * 5, "next": "P05"}, got
+    got = _run_page([{"名稱": "只看目前這張不用仔細聽", "程式": "const ONLY = '1', ID = 'P03';" + sc}], data=d)["只看目前這張不用仔細聽"]
+    assert got == {"seen": ["第 2／3 張"] * 5, "next": "P05"}, got
+    follow = _run_page([{"名稱": "清單跟著走", "程式": """await renderFinal(); fcSelect('P02', false);
+          const set = async (st, ok) => { const k = fcCard('P02');
+            H.api["/api/final/card"] = {"卡片": bare(k, {"狀態": st, "已通過的": ok}), "統計": DATA["卡片統計"]};
+            await fcDecide(k, ok ? "通過" : null); };
+          await set("通過", true); const afterPass = fc.sf; fcSetStatusFilter("已確認"); await set("還沒看", false);
+          return {afterPass, afterCancel: fc.sf};""".replace("\n", " ")}], data=d)["清單跟著走"]
+    assert follow == {"afterPass": "還沒看", "afterCancel": "還沒看"}, follow
+    note = _run_page([{"名稱": "說明", "程式": """
+          await open("學員段落:T005"); await last("fc-fix"); await pick("念錯字"); const text = document.getElementById("fc-right").innerHTML;
+          fc.fix.pick = "聲音不像、不自然"; fcRenderRight();
+          return {text, voice: document.getElementById("fc-right").innerHTML};"""}])["說明"]
+    assert "只記成備註，AI 不會照這段話修改。要改字請直接改上面框裡的字。" in note["text"], note
+    assert "只記成備註，AI 不會照這段話修改。</p>" in note["voice"], note
 
 
 def test_feedback6_done_line_and_gone_tab():
@@ -1077,7 +1116,7 @@ def test_1015_7_pure():
              fcStatusLine({"看的是舊版": true, "卡片": [{"狀態": "還沒看"}], "卡片統計": {"還要確認": 1}}).text],
         passed: [fcIsPassed({"狀態": "還沒看", "已通過的": true}), fcIsPassed({"狀態": "通過", "已通過的": false}), fcIsPassed({"狀態": "通過"})],
         // B8：照時間找不到 → 往後退到上面清單最後一張
-        pick: [fcStepPick([{"id": "a", "跨版本": true}, {"id": "b", "跨版本": true}, {"id": "c", "成品": [1, 2]}, {"id": "d", "成品": [3, 4]}], "zz", 99, 1, 2),
+        pick: [fcStepPick([{"id": "a", "跨版本": true}, {"id": "b", "跨版本": true}, {"id": "c", "成品": [1, 2]}, {"id": "d", "成品": [3, 4]}], "zz", 99, 1, "b"),
                fcStepPick([{"id": "a"}, {"id": "b"}], "zz", 99, 1)],
         // B4：刪掉／併入的卡不能按「要修改」；取消要重做給哪幾種卡
         fix: [fcCanFix({"不能修改": true, "刪掉了": false}), fcCanFix({"不能修改": false, "刪掉了": true}), fcCanFix({"刪掉了": true}), fcCanFix({}),
