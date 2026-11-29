@@ -560,7 +560,8 @@ def missing(workdir: str | Path) -> list[str]:
     from bookclub import names
 
     found = (wd.read_json(wd.names_path(workdir), default={}) or {}).get("candidates", [])
-    for c in names.mark_collected(workdir, found, {}):
+    ndec = wd.read_json(review.name_decisions_path(workdir), default={}) or {}   # 收不收要看改過的起訖
+    for c in names.mark_collected(workdir, found, ndec):
         k = c.get("canonical")
         if k and not c.get("收掉") and not c.get("敏感詞") and not codes.get(k) and k not in skip \
                 and not review._in_ranges(c["start"], c["end"], cuts):

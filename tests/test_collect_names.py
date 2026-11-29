@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import test_unsplit  # noqa: E402  — 共用假工作區＋伺服器（World，關閉時檢查名字排除清單跟開頭一樣）
 
-from bookclub import epcodes, nameplan, names, review, studentnames, turns  # noqa: E402
+from bookclub import epcodes, nameplan, names, personnames, review, studentnames, turns  # noqa: E402
 from bookclub import workdir as wd  # noqa: E402
 
 World, segs, seg, split, back = (getattr(test_unsplit, n) for n in ("World", "segs", "seg", "split", "back"))
@@ -269,6 +269,37 @@ def test_collected_card_not_counted_elsewhere():
     wd.write_json(wd.names_path(x.w), codes)
     assert "只在收掉那張卡上的人" not in epcodes.missing(x.w)
     x.close()
+
+
+def listed_by_three(x, who: str) -> list[bool]:
+    """③、「還沒代號」、代號重複這三處有沒有算進這個本名。"""
+    real, epcodes.duplicates = epcodes.duplicates, lambda _w, here: {"here": set(here)}
+    try:
+        dup = who in review._dup_codes(x.w, {})["here"]
+    finally:
+        epcodes.duplicates = real
+    return [who in epcodes.missing(x.w), any(p["名字"] == who for p in personnames.mentioned(x.w)), dup]
+
+
+def test_changed_time_decides_the_same_everywhere():
+    # 改過時間的卡收不收要看改過的起訖：③、「還沒代號」、代號重複要跟卡片、第 4 步一致
+    who = "自己編的本名"
+    for into_teacher in (True, False):
+        x = World()
+        cid = flip(x)
+        data = wd.read_json(wd.names_path(x.w))
+        c = data["candidates"][int(cid) - 1]
+        inside = (c["start"], c["end"])
+        c["canonical"], c["代號"] = who, ""
+        if not into_teacher:
+            c["start"] = 91.2          # 原本伸進前一段老師段落，人把時間改開
+        wd.write_json(wd.names_path(x.w), data)
+        start, end = (91.2, inside[1]) if into_teacher else inside
+        x.post("/api/review/manual", {"類型": "名字", "id": cid, "start": start, "end": end})
+        to_student(x)
+        assert (cid in name_cards(x)) == into_teacher
+        assert listed_by_three(x, who) == [into_teacher] * 3, (into_teacher, listed_by_three(x, who))
+        x.close()
 
 
 def test_screen_asks_before_collecting():

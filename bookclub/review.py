@@ -1521,7 +1521,8 @@ def _dup_codes(workdir: Path, tdata: dict) -> dict:
     from bookclub import names
 
     found = (wd.read_json(wd.names_path(workdir), default={}) or {}).get("candidates", [])
-    here |= {c.get("canonical") for c in names.mark_collected(workdir, found, {})
+    ndec = wd.read_json(name_decisions_path(workdir), default={}) or {}   # 收不收要看改過的起訖
+    here |= {c.get("canonical") for c in names.mark_collected(workdir, found, ndec)
              if c.get("canonical") and not c.get("敏感詞") and not c.get("收掉")}
     return epcodes.duplicates(workdir, here)
 
