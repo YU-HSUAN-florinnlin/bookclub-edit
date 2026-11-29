@@ -289,9 +289,9 @@ def test_web_lower_wiring():
     assert 'class="rv-filters fc-tabs fc-sf"' in lower and "fcTabSet(typeSel.value)" in lower and "fcSetStatusFilter(b.dataset.sf)" in lower
     assert 'id="fc-only"' in lower and 'id="fc-type"' in lower
     assert 'const FC_TAB_KEY = "fc-tab"' in FCJS and "localStorage.getItem(FC_TAB_KEY)" in FCJS
-    # 10-15 宇軒驗證回饋六：兩個清單（fcLists）；上一張／下一張走上面清單接下面清單（fcNavList）
+    # 10-15 宇軒驗證回饋六：兩個清單（fcLists）；上一張／下一張照原片時間走（fcNavList，#315）
     shown = _fn("fcLists")
-    assert "fcTab()" in shown and "fcOnlyLook()" in shown and "fcLists().todo" in _fn("fcShown")
+    assert "fcTabCards()" in shown and "fcTab()" in _fn("fcTabCards") and "fcOnlyLook()" in shown and "fcLists().todo" in _fn("fcShown")
     assert "fcNavList()" in _fn("fcStep") and "fcStepPick(" in _fn("fcStep")
     assert 'fc.sf = "需留意"' in _fn("renderFinal")
     assert "fcPlaySpan(" in lower and "rvJump({ key: u[\"第3步\"] || null, back: \"step5\", backKey: u[\"鍵\"]" in lower
