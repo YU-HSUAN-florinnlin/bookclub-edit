@@ -887,7 +887,7 @@ def test_case_insensitive_paths_match():
 def test_change_kinds_plain_words():
     assert handoff.change_kinds(["校對/段落.json", "生成/老師紀錄.json（新的）", "修改需求/卡片.json",
                                  "覆核/成品檢查.json"]) == ["第 3 步的段落與校對稿", "第 4 步的 AI 修改紀錄",
-                                                         "第 5 步的通過／退回", "第 5 步的修改需求卡片"]
+                                                         "第 5 步的確認／退回", "第 5 步的修改需求卡片"]
 
 
 def test_summary_shows_only_system():

@@ -231,7 +231,7 @@ def test_name_that_cannot_be_replaced_blocks_pass_and_start():
         review.save_name(w, nid, {"已確認": True})
         raise AssertionError("處理不了的名字不該能通過")
     except ValueError as e:
-        assert "還不能通過" in str(e)
+        assert "還不能確認" in str(e)
     assert not _items(w)[f"名字:{nid}"]["已確認"]
     pre = execute.precheck(w)   # 10-08 宇軒（流程簡化）：名字換不了代號不擋開始，只提醒（第 5 步「需留意」紅字列出）
     assert not any("代號" in m and "名字" in m for m in pre["缺"]) and any("1 筆換不了代號" in m for m in pre["提醒"]), pre

@@ -26,6 +26,17 @@ AI 建議藍框放在文字框上面、決定按鈕兩顆大的（通過、改�
 1026-1（#297）：逐筆確認的篩選列右邊補回「全部照建議通過」（宇軒 10-26：老師在逐筆確認找不到）。
 11-27（#308，批次 1127-1）：宇軒同意改第 3 步畫面，快照重產。改了什麼：切開按鈕改名「從打字框內游標處切開」、從「改做法」裡搬到打字框正下方
 （收起時藏著）加常駐說明、沒有打字框的卡沒有這顆；切開成功一律跳視窗；沒放游標的訊息改寫。送出的 API 沒變。
+11-27（#309，批次 1127-2）：宇軒定案改第 3 步畫面，快照重產。改了什麼：畫面字樣「通過」改「確認」；按鈕不寫「（再按取消）」；
+卡片多一行「退回上一步」的位置、標籤「已改過／不改」、「目前做法」；剪掉、消音、重疊、建議刪除段落多「這段不要改」，
+改過的卡多「照 AI 建議」；「還原（不剪／不消音）」拿掉（改回只在沒有退回可用時出現）；清單多「我改過的」。
+送出的 API 多帶 `復原卡`、`復原動作`、`復原組`（做的事沒變）。
+11-27（#309 審查修正）：剪掉、消音卡按「這段不要改」多一個確認視窗，快照重產（差異只多出這一步）。
+11-27（#309、#312，批次 1127-3）：宇軒定案改第 3 步畫面，快照重產。改了什麼：「不是名字，不用改」改標籤「不是名字（以後也不抓）」
+（取消狀態、說明一起改）；改成老師的卡在卡片上多「改回學員」下拉（原本在「改做法」裡的說話者拿掉，提示字改寫）；
+上一段是老師、切開出來的後段不放「併進上一段」；切開出來的卡多「併回切開前」。切開、併段送出的 API 沒變。
+11-29（#309，宇軒親手按之後要求）：快照重產。改了什麼：改字的請求多帶 `復原組`（緊接著的「確認」併成一步）；改成老師的卡拿掉 AI 建議框、
+「確認」「改做法」，換成「✓ 已處理：保留老師原聲」＋改回學員；切開先跳確認視窗才送。
+同日再重產：剪掉卡的說明、「這段不要改」確認視窗文字縮短（宇軒看過模擬頁同意）。
 獨立可跑：.venv/bin/python tests/test_cards_snapshot.py
 """
 
@@ -35,6 +46,7 @@ import _testtmp  # noqa: F401
 
 import copy
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -169,7 +181,8 @@ def _run(files: list[str]) -> dict:
     (d / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     r = subprocess.run([NODE, str(HARNESS), ",".join(str(WEB / f) for f in files), str(d / "spec.json")],
                        capture_output=True, text=True, check=True)
-    return json.loads(r.stdout)
+    # #309：`復原組` 是每次按的時候現產生的編號，比對時固定住
+    return json.loads(re.sub(r'(復原組[\\"]*: ?[\\"]*)\d+-\d+', r"\1G", r.stdout))
 
 
 def test_step3_cards_same_as_before():
@@ -191,8 +204,8 @@ def test_step3_cards_same_as_before():
     print(f"  {len(want)} 個情境一樣")
 
 
-# 11-27 #308：切開按鈕在打字框正下方、收起「改做法」時藏著、沒有打字框的卡沒有、只有一顆；切開成功一定跳一個視窗列出兩段的字，
-# 之後才問「切在外面的幾秒」
+# 11-27 #308：切開按鈕在打字框正下方、收起「改做法」時藏著、沒有打字框的卡沒有、只有一顆。
+# 11-29：先跳視窗列出兩段的字、按「確認」才切（按「取消」什麼都不送）；只有切在一句話裡面時切完再提醒一次；之後才問「切在外面的幾秒」
 def test_step3_split_button():
     if not NODE:
         print("（沒有 node，略過）")
@@ -222,6 +235,7 @@ def test_step3_split_button():
           return {card: document.getElementById("rv-right").innerHTML};"""},
         {"名稱": "句子之間", "程式": 'const WHERE = "句子之間";' + split},
         {"名稱": "句子裡面", "程式": 'const WHERE = "一句話裡面";' + split},
+        {"名稱": "取消", "程式": 'const WHERE = "句子之間"; H.confirm = false;' + split},
     ]
     d = Path(tempfile.mkdtemp())
     (d / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
@@ -237,12 +251,43 @@ def test_step3_split_button():
     assert 'id="rv-split"' not in got["剪掉的"]["card"]
     for name in ("句子之間", "句子裡面"):
         log = got[name]["log"]
+        confirms = [x for x in log if x[0] == "confirm"]
+        assert len(confirms) == 1 and "切開這一段？" in confirms[0][1], log
+        assert "前段結尾：…天先聊到這裡我想休息一下接著換\n後段開頭：我說一件自己編的小事情給大家聽…" in confirms[0][1], confirms
+        post = next(i for i, x in enumerate(log) if x[:2] == ["POST", "/api/turns/split"])
+        assert log.index(confirms[0]) < post, log
         alerts = [x for x in log if x[0] == "alert"]
-        assert len(alerts) == 1, log
-        text = alerts[0][1]
-        assert "前段結尾：…天先聊到這裡我想休息一下<b>\n後段開頭：接著換我說一件自己編的小事情給…" in text, text   # 原樣（視窗用 textContent）
-        assert ("請聽一下前後" in text) == (name == "句子裡面") and ("切點" in text) == (name == "句子裡面"), text
-        assert log.index(alerts[0]) < log.index(["問外面"]), log
+        assert len(alerts) == (1 if name == "句子裡面" else 0), log
+        if alerts:
+            assert "請聽一下前後" in alerts[0][1] and "切點" in alerts[0][1], alerts
+            assert log.index(alerts[0]) < log.index(["問外面"]), log
+        assert ["問外面"] in log, log
+    log = got["取消"]["log"]
+    assert [x[0] for x in log] == ["confirm"], log   # 按「取消」：沒有任何寫入
+
+
+# 11-29 #309：改完字接著按「確認」帶同一個 `復原組`（後端併成一步，退回時字也回到改之前）；換卡、做別的動作就不併
+def test_edit_then_confirm_is_one_step():
+    if not NODE:
+        print("（沒有 node，略過）")
+        return
+    spec = _scenarios(_items())[0]
+    spec["情境"] = [{"名稱": "併步", "程式": """
+      setup(); const a = {"類型": "學員段落", id: "T003"}, b = {"類型": "學員段落", id: "T005"};
+      const g = (it, act) => cvUndoable(it, act, {})["復原組"] || null;
+      const edit1 = g(a, "改字"), edit2 = g(a, "改字"), ok = g(a, "確認"), again = g(a, "確認");
+      g(a, "改字"); const other = g(b, "確認");
+      g(a, "改字"); g(a, "改做法"); const after = g(a, "確認");
+      g(a, "改字"); cvBindUndo(b); const left = g(a, "確認");
+      return {edit1, edit2, ok, again, other, after, left};"""}]
+    d = Path(tempfile.mkdtemp())
+    (d / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    r = subprocess.run([NODE, str(HARNESS), ",".join(str(WEB / f) for f in STEP3_FILES), str(d / "spec.json")],
+                       capture_output=True, text=True, check=True)
+    got = json.loads(r.stdout)["併步"]
+    assert "錯誤" not in got, got
+    assert got["edit1"] and got["edit1"] != got["edit2"] == got["ok"], got
+    assert [got[k] for k in ("again", "other", "after", "left")] == [None] * 4, got
 
 
 # 10-15 前後 2 秒開關統一（1015-5）：第 3 步每張卡只有一顆「前後多 2 秒」開關（標題列「聽這一段」旁、名字卡在重念範圍那一列），

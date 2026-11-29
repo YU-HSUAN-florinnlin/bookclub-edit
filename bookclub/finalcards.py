@@ -153,6 +153,11 @@ def _prev_take(workdir: Path, st: needs.Store, k: str, n: int, videos: dict) -> 
     return {"版本號": m, "成品": row["成品"]} if videos[m] else None
 
 
+def _gone(card: dict) -> bool:
+    """刪掉、併入⋯的卡不能要修改。#309：選「不剪／不消音」的卡還在第 3 步清單上，不算。"""
+    return card["狀態"] != needs.ALIVE and not card.get("不改")
+
+
 def _step3_turned_on(st: needs.Store, k: str, c: dict, v: dict, hist: list | None) -> bool:
     """10-15 第5步2.0 第3段（第 2 段報告第 7 條）：第 3 步選定不修改（這一版沒有它的處理紀錄）、之後在第 3 步改成要處理的卡。
     這一版記了 `其他卡指紋`（這一段起組裝的版本）→ 現在的聲音指紋跟當時不同；沒記（舊的版本）→ 看歷史：這一版之後
@@ -217,14 +222,17 @@ def _from_needs(workdir: Path, log: dict | None, check: dict, flags_text: dict, 
         c = st.cards[k]
         row = st.states.get((k, vn)) if vn else None
         pend = c.get("等重做") or {}
-        if c["狀態"] != needs.ALIVE and not pend:
+        undone = needs.kept_after_build(c, row)   # #309：還原的剪掉、消音，成品裡還剪著
+        if c["狀態"] != needs.ALIVE and not pend and not undone:
             continue   # 刪掉、併入、拆成、消失的：沒有等重做就不列（刪掉的待釐清卡＝整片退回取消了）
         outside = False
         prev_ok = None   # 10-15 宇軒驗證回饋三：範圍外的卡，之前最近那一版是不是通過（畫面標「已通過（沿用上一版）」）
         turned_on = False
         older = None     # 10-15 宇軒驗證回饋四：範圍外的卡，之前最近一個有它的版本（版本號, 狀態列）——念的字、能不能重新生成照那一版
         out_edit = False   # 10-15 宇軒驗證回饋四：範圍外、在最新版按「要修改」的卡（已改，等重做）
-        if pend.get("起因") == needs.WHY_EDITED:
+        if undone:
+            state = EDITED
+        elif pend.get("起因") == needs.WHY_EDITED:
             state = EDITED
             if not row and v is not None and str(c.get("建立時間") or "") <= vtime and not needs._in_range(c, v):
                 older = _older_row(st, k, vn)
@@ -277,7 +285,7 @@ def _from_needs(workdir: Path, log: dict | None, check: dict, flags_text: dict, 
             why = pend["退回原因"]   # 10-15 宇軒驗證回饋四：範圍外的卡按「要修改」記的原因（這一版沒有它的狀態列，記在等重做）
         note = ""
         if c["類型"] == needs.UNLOGGED:
-            note = "聲音變了但沒有紀錄：聽一下，正常就按通過"
+            note = "聲音變了但沒有紀錄：聽一下，正常就按確認"
         elif c["類型"] == needs.UNCLEAR:
             fid = (c.get("舊檔鍵") or {}).get("整片退回")
             note = flags_text.get(fid) or "；".join(str(r.get("做了什麼") or r.get("類型") or "") for r in recs) or "不確定是哪一種"
@@ -291,7 +299,7 @@ def _from_needs(workdir: Path, log: dict | None, check: dict, flags_text: dict, 
             "紀錄鍵": rks, "未登記鍵": [uk] if uk else [], "整片退回": flag_ids,
             "第幾版": gen_round.get(k) if gen_round.get(k, 1) > 1 else None,
             "舊紀錄": c.get("來源") in (needs.SRC_UPGRADE, needs.SRC_ASSEMBLE), "說明": note, **info,
-            "刪掉了": c["狀態"] != needs.ALIVE, "第3步改過": step3_changed or turned_on,
+            "刪掉了": _gone(c), "第3步改過": step3_changed or turned_on or (undone and not pend),
             "這一版沒處理到": outside, "上一版已通過": prev_ok, "範圍外改了": out_edit, "版本號": vn,
             "上一版": _prev_take(workdir, st, k, vn, videos) if vn and row else None,
         })
@@ -333,7 +341,7 @@ def _version_card(workdir: Path, st: needs.Store, k: str, n: int, row: dict | No
     state = (row or {}).get("狀態") or needs.NOT_MADE
     note = ""
     if c["類型"] == needs.UNLOGGED:
-        note = "聲音變了但沒有紀錄：聽一下，正常就按通過"
+        note = "聲音變了但沒有紀錄：聽一下，正常就按確認"
     elif c["類型"] == needs.UNCLEAR:
         note = "；".join(str(r.get("做了什麼") or r.get("類型") or "") for r in recs) or "不確定是哪一種"
     return {"id": k, "卡號": k, "編號": needs._card_num(k), "類型": c["類型"], "第3步鍵": c.get("第3步鍵"),
@@ -342,7 +350,7 @@ def _version_card(workdir: Path, st: needs.Store, k: str, n: int, row: dict | No
             "原片": c.get("原片") or _span(recs, "原片"), "成品": (row or {}).get("成品") or _span(recs, "成品"),
             "紀錄鍵": rks, "未登記鍵": [], "整片退回": [], "第幾版": None,
             "舊紀錄": c.get("來源") in (needs.SRC_UPGRADE, needs.SRC_ASSEMBLE), "說明": note, **info,
-            "刪掉了": c["狀態"] != needs.ALIVE, "第3步改過": False, "這一版沒處理到": outside, "版本號": n,
+            "刪掉了": _gone(c), "第3步改過": False, "這一版沒處理到": outside, "版本號": n,
             "上一版": _prev_take(workdir, st, k, n, videos) if row else None}
 
 
@@ -386,7 +394,7 @@ def _from_old(workdir: Path, log: dict | None, check: dict, index: dict, flags_t
         out.append({"id": f"沒登記:{uk}", "卡號": None, "編號": None, "類型": needs.UNLOGGED, "第3步鍵": None, "狀態": state,
                     "退回原因": {"選項": [], "補充": (un_dec.get(uk) or {}).get("原因", "")} if state == needs.RETURNED else None,
                     "沿用自": None, "原片": u["原片"], "成品": [t, t] if t is not None else None, "紀錄鍵": [], "未登記鍵": [uk],
-                    "整片退回": [], "第幾版": None, "舊紀錄": False, "說明": "聲音變了但沒有紀錄：聽一下，正常就按通過",
+                    "整片退回": [], "第幾版": None, "舊紀錄": False, "說明": "聲音變了但沒有紀錄：聽一下，正常就按確認",
                     "要人聽": False, "可重新生成": False, "要念的字": [], "刪掉了": False, "第3步改過": False})
     for x in check.get("整片退回") or []:
         out.append({"id": f"整片:{x['id']}", "卡號": None, "編號": None, "類型": needs.UNCLEAR, "第3步鍵": None,
@@ -702,7 +710,7 @@ def decide(workdir: str | Path, card_id: str, result: str | None, options: list[
     - 正常路的「要修改」（最新一版自己的卡）：卡片的等重做如果有原因（之前走等重做那條路記的）就收掉，兩條路不同時存在（審查修正 3b）
     - 通過：看舊版 → 記在那一版（`needs.decide_version`）；最新版照舊"""
     if result not in (needs.PASSED, needs.RETURNED, None):
-        raise ValueError("只能選：通過、退回")
+        raise ValueError("只能選：確認、退回")
     workdir = Path(workdir)
     cur = current_version(workdir)
     old_view = version is not None and int(version) != cur
@@ -724,7 +732,7 @@ def decide(workdir: str | Path, card_id: str, result: str | None, options: list[
         own = bool(c and kno and cur is not None and (kno, cur) in st.states
                    and (c.get("紀錄鍵") or c.get("未登記鍵") or c.get("整片退回")))
         if result == needs.RETURNED:
-            if card is not None and card["狀態"] != needs.ALIVE:
+            if card is not None and _gone(card):
                 raise ValueError(DELETED_NO_FIX)
             if not own:
                 needs.mark_outside_redo(workdir, kno, options, extra)
@@ -749,7 +757,7 @@ def decide(workdir: str | Path, card_id: str, result: str | None, options: list[
         raise KeyError(f"沒有這張卡：{card_id}")
     if c.get("這一版沒處理到") or c.get("範圍外改了"):
         # 10-15 宇軒驗證回饋三：「已通過（沿用上一版）」的卡——這一版沒有它的狀態列，通過、取消不行（不是這一版做的）
-        raise ValueError("這張是上一版通過的，這一版沒改，不用再判斷")
+        raise ValueError("這張是上一版確認過的，這一版沒改，不用再判斷")
     # 10-15 要修改合併（1015-4）：「要修改」的改字、改範圍存檔之後（卡片已經「已改，等重做」）還要記原因——
     # 已改的卡只要還在這一版成品裡（有對到處理紀錄），可以退回（記原因）；通過照舊不行
     in_product = c["狀態"] == EDITED and result == needs.RETURNED and bool(c.get("紀錄鍵"))

@@ -15,7 +15,7 @@
 
 const RV_FILTERS = [["全部", "全部"], ["還沒確認", "還沒確認"], ["學員段落", "學員段落"], ["名字", "名字"],
   ["學員名字", "學員提到名字"], ["重疊", "重疊"], ["刪除段落", "剪掉"],
-  ["局部消音", "消音"], ["改成老師", "改成老師"]];   // 10-01：以前沒有這兩類的篩選，各篩選加起來對不上「全部」
+  ["局部消音", "消音"], ["改成老師", "改成老師"], ["我改過的", "我改過的"]];   // 10-01：以前沒有這兩類的篩選，各篩選加起來對不上「全部」
 
 const rv = {
   data: null, video: null, cur: null, filter: "全部", open: false, prepOpen: false, prepTab: "刪除",
@@ -106,12 +106,12 @@ function rvGoNoteHtml() {
 async function renderReview() {
   rvUseCardCtx();   // 10-15 第5步2.0 第2段：卡片元件用第 3 步的情境
   contentEl.innerHTML = "<p>載入中…</p>";
-  rv.data = await apiGet("/api/review");
+  rv.data = rvWithRestored(await apiGet("/api/review"));
   // 10-07：進第 3 步時 ③ 名冊上的人自動配一次代號（後端記旗標，只做一次；GET 不寫檔，所以放在這裡 POST）
   if (!rv.data["代號開始前已配"] && !rv.data["AI執行中"] && !(typeof wsClosed === "function" && wsClosed())) {   // 1015-8：已結案不配
     try {
       const r = await apiPost("/api/codes/initial", {});
-      if (r["③"]) rv.data = await apiGet("/api/review");
+      if (r["③"]) rv.data = rvWithRestored(await apiGet("/api/review"));
     } catch (e) { /* 配不成不擋第 3 步，「幫還沒代號的自動配」照樣能按 */ }
   }
   rv.prepOpen = !rvWhoDone();   // 10-08：② 還沒做才先打開「開始前 4 件事」
@@ -156,7 +156,7 @@ async function renderReview() {
         <div class="rv-modal-head"><h2 id="rv-modal-keys-h">快捷鍵</h2><button class="ghost rv-modal-x" data-modal-close aria-label="關閉">✕</button></div>
         <div class="rv-modal-body" id="rv-keys">
         <dl class="rv-keylist">
-          <dt>Enter</dt><dd>通過這一筆（影片照常播、不跳走；文字框裡 Shift＋Enter 換行）</dd>
+          <dt>Enter</dt><dd>確認這一筆（影片照常播、不跳走；文字框裡 Shift＋Enter 換行）</dd>
           <dt>E</dt><dd>改做法（展開全部選項）</dd>
           <dt>↑ ↓</dt><dd>上一筆／下一筆（影片跳到那筆前 2 秒）</dd>
           <dt>空白鍵</dt><dd>播放／暫停</dd>
@@ -411,8 +411,20 @@ function rvRenderMain() {
   rvApplyReadonly();
 }
 
+// #309：選了「不剪／不消音」的卡留在清單原位（後端照舊分開放 `已還原`，第 4、5 步的處理清單不受影響）
+function rvWithRestored(data) {
+  const back = (data && data["已還原"]) || [];
+  if (!back.length) return data;
+  const have = new Set(data["項目"].map(rvKey));
+  const add = back.filter((x) => !have.has(rvKey(x)));
+  data["項目"] = data["項目"].concat(add).sort((a, b) => a.start - b.start || String(a["類型"]).localeCompare(String(b["類型"])));
+  const p = data["進度"];   // 頂端「已確認／總數」跟清單一致
+  if (p) { p["總數"] += add.length; p["已確認"] += add.filter(rvDone).length; }
+  return data;
+}
+
 async function rvReload() {
-  rv.data = await apiGet("/api/review");
+  rv.data = rvWithRestored(await apiGet("/api/review"));
   const back = rv.data["開始前自動改回"] || [];
   if (back.length) { rv.prepOpen = true; rv.prepTab = back[0]; }   // 09-30：冒出新項目、自動改回還沒做的，直接打開給人看
   const rs = rv.data["人名補找"] || {};
@@ -450,6 +462,7 @@ function rvFollow(t, seeked = false) {
   const prev = rv.lastT;
   rv.lastT = t;
   if (rv.prepOpen || rvTyping()) return;
+  if (document.querySelector("dialog[open]")) return;   // 視窗開著不換卡（按下去之後動到的要是原本那一張）
   if (rv.hold) {   // 按了上一筆／下一筆：影片從那筆前 2 秒開始播，播到那筆之前不要換走
     const it = rvItem(rv.hold);
     if (it && t >= it.start - 3 && t <= it.end + 0.5 && t < it.start) return;
@@ -562,7 +575,7 @@ function rvRenderLegend() {
 function rvRenderProgress() {
   const p = rv.data["進度"];
   const pct = p["總數"] ? Math.round((p["已確認"] / p["總數"]) * 100) : 0;
-  const est = p["推算全部秒數"] != null ? rvHm(p["推算全部秒數"]) : "先通過幾筆";
+  const est = p["推算全部秒數"] != null ? rvHm(p["推算全部秒數"]) : "先確認幾筆";
   document.getElementById("rv-progress").innerHTML = `
     <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
     <span><b>${p["已確認"]}</b>／${p["總數"]} 筆</span><span class="rv-sub">花了 ${rvHm(p["已花秒數"])}　推算整支 ${est}</span>`;
@@ -602,7 +615,7 @@ function rvGo4Notes(left, prep) {
 }
 
 // 10-08 宇軒：確認視窗字太多 → 只留一句，其他收進「詳細」
-const RV_GO4_MAIN = "略過或照建議通過的項目，第 5 步都可以再檢查。要開始 AI 修改嗎？";
+const RV_GO4_MAIN = "略過或照建議確認的項目，第 5 步都可以再檢查。要開始 AI 修改嗎？";
 
 async function rvConfirmGo4() {
   if (!rvWhoDone()) { rv.prepOpen = true; rv.prepTab = "學員"; rvRenderMain(); return; }
@@ -655,8 +668,8 @@ async function rvConfirmGo4() {
 function rvPassAllHtml() {
   const left = rvLeft();
   // 1025-2（#292）：旁邊小字說明；按下去先問一次。1026-1（#297）宇軒：改回按鈕樣子，大小跟文字連結差不多
-  return `<span class="rv-passlink"><button class="secondary rv-passbtn" id="rv-passall" ${left ? "" : "disabled"} data-tip="有建議、還沒確認的卡片一次照建議通過；建議剪掉、文字裡還有本名、名字換不了代號、人工新增的等等不會幫你按">全部照建議通過</button>
-    ${left ? `<span class="rv-meta">還沒確認的 ${left} 筆照 AI 建議（不能自動通過的會留著）</span>` : ""}</span>`;
+  return `<span class="rv-passlink"><button class="secondary rv-passbtn" id="rv-passall" ${left ? "" : "disabled"} data-tip="有建議、還沒確認的卡片一次照建議確認；建議剪掉、文字裡還有本名、名字換不了代號、人工新增的等等不會幫你按">全部照建議確認</button>
+    ${left ? `<span class="rv-meta">還沒確認的 ${left} 筆照 AI 建議（不能自動確認的會留著）</span>` : ""}</span>`;
 }
 
 function rvBindPassAll(box) {
@@ -667,20 +680,20 @@ function rvBindPassAll(box) {
 // 一鍵通過之後的摘要對話框內容（純函式）
 function rvPassAllMsg(r) {
   const kinds = (r && r["依類型"]) || [];
-  return { title: `通過了 ${(r && r["通過"]) || 0} 張`, left: (r && r["還要看"]) || 0,
+  return { title: `確認了 ${(r && r["通過"]) || 0} 張`, left: (r && r["還要看"]) || 0,
     lines: kinds.map((k) => `${k["說明"]}：${k["筆數"]} 張`),
     note: (r && r["還要看"]) ? "剩下的不擋「開始 AI 修改」，沒看的照目前的設定做。到「逐筆確認」，篩選選「還沒確認」看得到是哪幾張。" : "卡片都處理好了。" };
 }
 
 async function rvPassAll() {
   if (rvReadonly()) return;
-  if (!(await uiConfirm({ title: `把還沒確認的 ${rvLeft()} 筆照 AI 建議通過？`, ok: "全部照建議通過", cancel: "先不要",
-    message: "建議剪掉、文字裡還有本名、名字換不了代號、人工新增的不會幫你按。通過後第 5 步還可以再檢查。" }))) return;
+  if (!(await uiConfirm({ title: `把還沒確認的 ${rvLeft()} 筆照 AI 建議確認？`, ok: "全部照建議確認", cancel: "先不要",
+    message: "建議剪掉、文字裡還有本名、名字換不了代號、人工新增的不會幫你按。確認後第 5 步還可以再檢查。" }))) return;
   const b = document.getElementById("rv-passall");
-  if (b) { b.disabled = true; b.textContent = "通過中…"; }
+  if (b) { b.disabled = true; b.textContent = "確認中…"; }
   let r;
   try { r = await apiPost("/api/review/passall", {}); }
-  catch (err) { uiErrorAlert({ title: "沒有成功", message: err.message }); if (b) { b.disabled = false; b.textContent = "全部照建議通過"; } return; }
+  catch (err) { uiErrorAlert({ title: "沒有成功", message: err.message }); if (b) { b.disabled = false; b.textContent = "全部照建議確認"; } return; }
   await rvReload();
   const m = rvPassAllMsg(r);
   const dlg = document.createElement("dialog");
@@ -714,7 +727,8 @@ function rvRecount() {
 
 function rvVisible() {
   const f = rv.filter;
-  return rvItems().filter((x) => f === "全部" ? true : f === "還沒確認" ? !rvDone(x) || rvKey(x) === rv.cur : x["類型"] === f);
+  return rvItems().filter((x) => f === "全部" ? true : f === "還沒確認" ? !rvDone(x) || rvKey(x) === rv.cur
+    : f === "我改過的" ? !!x["改過"] || cvIsKept(x) : x["類型"] === f);
 }
 
 function rvRenderCard() {
@@ -727,11 +741,11 @@ function rvRenderCard() {
   const all = rvItems();
   const idx = all.findIndex((x) => rvKey(x) === rv.cur);
   const state = it["類型"] === "名字" && it["老師整段"] && rvNotName(it) ? `<span class="rv-state ok">✓ 不用改：這一段保留老師原聲（再按一次取消）</span>`
-    : it["類型"] === "名字" && rvNotName(it) ? `<span class="rv-state ok">✓ 不是名字，照原音保留${helpTip("抓錯了、這裡沒有人名。這個寫法以後不會再被抓成名字；再按一次「不是名字，不用改」取消。")}</span>`   // 10-16 #225：說明收進問號
-    : rvInCut(it) ? `<span class="rv-state ok">✓ 這段會剪掉${it["剪掉的片段"] ? "" : helpTip("聲音和畫面都拿掉。要救回：到蓋住這裡的那一筆「剪掉」，在「改做法」按「還原（不剪）」。")}</span>${it["剪掉的片段"] ? ` <button class="ghost small" id="rv-uncut">取消剪掉（還原這一段）</button>` : ""}`
+    : it["類型"] === "名字" && rvNotName(it) ? `<span class="rv-state ok">✓ 不是名字（以後也不抓），照原音保留${helpTip("抓錯了、這裡沒有人名。這個寫法以後每一集都不會再被抓成名字；再按一次「不是名字（以後也不抓）」取消。")}</span>`   // 10-16 #225：說明收進問號
+    : rvInCut(it) ? `<span class="rv-state ok">✓ 這段會剪掉${it["剪掉的片段"] ? "" : helpTip("聲音和畫面都拿掉。要保留這一段：到蓋住這裡的那一筆「剪掉」按「這段不要改」。")}</span>${it["剪掉的片段"] && !it["退回"] ? ` <button class="ghost small" id="rv-uncut">取消剪掉（還原這一段）</button>` : ""}`
     : it["涵蓋"] ? `<span class="rv-state ok">✓ 已由〈${esc(it["涵蓋"]["名稱"])}〉涵蓋：這一處會跟著那一筆整段換掉，不用另外選</span> <button class="ghost small" id="rv-gocover">跳到那一筆</button>`
     : it["不用處理"] ? `<span class="rv-state skip">不用處理：${esc(it["不用處理"])}</span>`
-    : it["已確認"] && it["還缺"] ? `<span class="rv-warnline">按過通過，但還缺東西（見上面）</span>`
+    : it["已確認"] && it["還缺"] ? `<span class="rv-warnline">按過確認，但還缺東西（見上面）</span>`
     : "";   // 10-16 #225：「✓ 已通過」拿掉，按鈕已經寫了
   const sug = it["建議"] || {};
   const chosen = rvChosen(it);
@@ -739,14 +753,15 @@ function rvRenderCard() {
   const w0 = it["整句"];
   const when = it["類型"] === "名字" && w0 && !it["老師整段"]   // 10-01：名字卡片寫重念範圍（不再只寫名字那 0.3 秒）
     ? `重念範圍 ${rvFmt(w0.start, 1)}–${rvFmt(w0.end, 1)}` : `${rvFmt(it.start, 1)}–${rvFmt(it.end, 1)}`;   // 10-16 #225 宇軒：「（名字在…）」拿掉，保留「重念範圍」四個字
-  const lack = it["還缺"] ? `<p class="rv-warnline rv-lack">還缺：${esc(it["還缺"])}。${it["已確認"] ? "（之前按過通過，但補好之前第 4 步不能開始）" : ""}按「改做法」補好。</p>` : "";
+  const lack = it["還缺"] ? `<p class="rv-warnline rv-lack">還缺：${esc(it["還缺"])}。${it["已確認"] ? "（之前按過確認，但補好之前第 4 步不能開始）" : ""}按「改做法」補好。</p>` : "";
   // 10-01 第三批 5：第 5 步要重做的，卡片上寫原因（重做完就消失）。10-15 總檢查修正（1015-7）：字改「第 5 步要重做」
   // （資料欄位 第5步退回 照舊；後端改讀 needs.redo_cards，跨版本卡、沿用卡按的也看得到）
   const back = it["第5步退回"] ? `<p class="rv-warnline rv-back5">第 5 步要重做：${esc(it["第5步退回"].join("；"))}</p>` : "";
   const nameSkip = it["類型"] === "名字" && (rvNotName(it) || rvInCut(it));   // 10-16 #225：不會重念的名字卡不提醒縮範圍
   const coverNote = back + lack + (nameSkip ? "" : rvEdgeHtml(it)) + (it["涵蓋消失"] ? `<p class="rv-warnline">原本由〈${esc(it["涵蓋消失"]["名稱"] || it["涵蓋消失"].id)}〉涵蓋，現在沒有了（那一筆改了時間、做法或被還原），請重新看。</p>`
-    : it["涵蓋待通過"] ? `<p class="rv-note">這一處整個落在〈${esc(it["涵蓋待通過"]["名稱"])}〉裡；那一筆通過之後，這一處就自動算處理好。</p>` : "");
-  const others = cvToolBtnsHtml(it).trim();
+    : it["涵蓋待通過"] ? `<p class="rv-note">這一處整個落在〈${esc(it["涵蓋待通過"]["名稱"])}〉裡；那一筆確認之後，這一處就自動算處理好。</p>` : "");
+  const kept = it["類型"] === "改成老師";   // 沒有要確認的事：不放「確認」「改做法」，原位放改回學員
+  const others = cvToolBtnsHtml(it, false, kept).trim();
   const idText = rvIdText(it);
   box.innerHTML = `
     <article class="rv-card" data-key="${esc(rv.cur)}">
@@ -756,26 +771,31 @@ function rvRenderCard() {
         <button class="ghost small" id="rv-next" aria-label="下一筆">下一筆 〉</button>
       </div>
       <header>
-        ${rvChip(it)}${it["人工新增"] ? `<span class="rv-tag">人工新增</span>` : ""}${it["代號改過"] ? `<span class="rv-tag warn">代號改過，請再看一次</span>` : ""}
+        ${rvChip(it)}${cvTagsHtml(it)}${it["人工新增"] ? `<span class="rv-tag">人工新增</span>` : ""}${it["代號改過"] ? `<span class="rv-tag warn">代號改過，請再看一次</span>` : ""}
         <span class="rv-when"${idText ? ` title="${esc(`編號 ${idText}（跟 AI 助手溝通用）`)}"` : ""}>${esc(when)}</span>${rvPlayOnlyHtml(it)}
       </header>
-      ${rvInCut(it) ? "" : `<div class="rv-sug">
+      ${cvUndoHtml(it)}${cvUnsplitHtml(it)}
+      ${rvInCut(it) || kept ? "" : `<div class="rv-sug">
         <p class="what">AI 建議：${esc(rvSuggestText(it))}</p>
         <p class="why">${esc(sug["原因"] || "")}</p>
         ${changed ? `<p class="mine">改成：${esc(rvHowLabel(chosen))}</p>` : ""}
       </div>`}
       <div class="rv-body">${coverNote}${rvBodyHtml(it, { hidden: !rv.open })}${rvAlignLine(it)}</div>
-      ${state ? `<div class="rv-statebox">${state}</div>` : ""}
-      <div class="rv-actions rv-decide">
-        <button class="primary rv-big" id="rv-pass" data-tip="已通過的再按一次會取消">${rvInCut(it) || it["涵蓋"] ? "✓ 已處理" : it["類型"] === "改成老師" ? "不用處理" : it["已確認"] ? "✓ 已通過（再按取消）" : rvPassCuts(it) ? "通過（這一段會整段剪掉，畫面也剪）" : "通過"}<kbd>Enter</kbd></button>
+      ${kept ? `<div class="rv-statebox"><span class="rv-state ok">✓ 已處理：保留老師原聲</span></div>` : state ? `<div class="rv-statebox">${state}</div>` : ""}
+      ${kept ? `<div class="rv-actions rv-decide">${cvBackStudentHtml(it)}</div>` : `<div class="rv-actions rv-decide">
+        <button class="primary rv-big" id="rv-pass" data-tip="已確認的再按一次會取消">${rvInCut(it) || it["涵蓋"] ? "✓ 已處理" : it["已確認"] ? "✓ 已確認" : rvPassCuts(it) ? "確認（這一段會整段剪掉，畫面也剪）" : "確認"}<kbd>Enter</kbd></button>
         <button class="ghost rv-big" id="rv-change" aria-expanded="${rv.open}">改做法<kbd>E</kbd></button>
-      </div>
+      </div>`}
+      ${cvNowHtml(it)}
       ${others ? `<div class="rv-others"><span class="rv-meta">其他：</span>${others}</div>` : ""}
       <div class="rv-more" id="rv-more" ${rv.open ? "" : "hidden"}>${rvMoreHtml(it)}</div>
     </article>`;
-  document.getElementById("rv-pass").addEventListener("click", () => rvPass());
-  document.getElementById("rv-change").addEventListener("click", rvToggleMore);
+  if (!kept) {
+    document.getElementById("rv-pass").addEventListener("click", () => rvPass());
+    document.getElementById("rv-change").addEventListener("click", rvToggleMore);
+  }
   cvBindTools(it);   // 10-15 第5步2.0 第2段：工具按鈕的動作在 cards.js（第 5 步共用）
+  cvBindUndo(it);
   document.getElementById("rv-prev").addEventListener("click", () => rvStep(-1));
   document.getElementById("rv-next").addEventListener("click", () => rvStep(1));
   cvBindPlayShrink(it);
@@ -859,25 +879,32 @@ function rvRefreshSug() {   // 改了做法：只更新建議框下面的「改�
   rvRenderList();
 }
 
+// #309：幾段一起改成老師時，裡面有沒有逐字稿句子的段落（那種改了退不回）
+function rvLooseNote(match) {
+  const n = cvItems().filter((t) => t["類型"] === "學員段落" && t["沒有句子"] && match(t)).length;
+  return n ? `\n\n其中 ${n} 段沒有逐字稿句子。${CV_NO_WAY_BACK}` : "";
+}
+
 async function rvPass() {
   const it = rv.cur && rvItem(rv.cur);
   if (!it || rvReadonly()) return;
   const t = it["類型"];
   const undo = !!it["已確認"];
+  const act = (b) => cvUndoable(it, undo ? "取消確認" : "確認", b);
   try {
     if (rvInCut(it) || it["涵蓋"] || t === "改成老師") return;   // 不用按：已經處理好
     if (rvPassCuts(it)) {
       // 09-29 宇軒：不重要的短句，通過＝剪掉這段（聲音和畫面都拿掉，不用生成）；10-01：先確認、記下是哪一段剪的（可以取消）
-      if (!(await uiConfirm({ title: `通過＝把 ${rvFmt(it.start, 1)}–${rvFmt(it.end, 1)} 整段剪掉`, danger: true, ok: "剪掉這段", cancel: "留下這段",
+      if (!(await uiConfirm({ title: `確認＝把 ${rvFmt(it.start, 1)}–${rvFmt(it.end, 1)} 整段剪掉`, danger: true, ok: "剪掉這段", cancel: "留下這段",
         message: "聲音和畫面都拿掉，影片會變短。\n要留下這段：按「留下這段」，再到「改做法」選「學員重念」。" }))) return;
-      await apiPost("/api/review/cut", { start: it.start, end: it.end, "備註": "不重要的短句（通過＝剪掉）", "來源段落": it.id });
+      await cvPost("/api/review/cut", cvUndoable(it, "確認", { start: it.start, end: it.end, "備註": "不重要的短句（確認＝剪掉）", "來源段落": it.id }));
       await rvReload();
       return;
     }
     if (t === "學員段落") {
       const ta = document.getElementById("rv-text");
       const text = ta ? ta.value.trim() : ((it["已確認"] ? it["校對稿"] : it["建議稿"]) || "");   // 10-16 #225：落在剪掉片段裡的卡沒有輸入框
-      await apiPost("/api/turns/save", { id: it.id, "校對稿": text, "已確認": !undo });
+      await cvPost("/api/turns/save", act({ id: it.id, "校對稿": text, "已確認": !undo }));
       it["校對稿"] = it["建議稿"] = text;
       it["換過的字"] = [];
     } else if (rvIsName(t)) {
@@ -889,16 +916,16 @@ async function rvPass() {
         body["改稿"] = same ? "" : v;   // 沒改（還是原文）不算人改過：原文裡可能還有本名
         if (it["整句"]) it["整句"]["改稿"] = body["改稿"];
       }
-      await apiPost(t === "名字" ? "/api/review/name" : "/api/review/stuname", body);
+      await cvPost(t === "名字" ? "/api/review/name" : "/api/review/stuname", act(body));
     } else if (t === "重疊") {
       const how = rvChosen(it);
       const ar = how === "兩邊都重生成" ? "照原位置疊著" : (it["排法"] || (it["建議"] || {})["排法"] || "前後排開");
-      await apiPost("/api/review/overlap", undo ? { id: it.id, "已確認": false }
-        : { id: it.id, "做法": how, "排法": ar, "已確認": true });
+      await cvPost("/api/review/overlap", act(undo ? { id: it.id, "已確認": false }
+        : { id: it.id, "做法": how, "排法": ar, "已確認": true }));
       it["做法"] = how;
     } else if (t === "刪除段落" && it["來源"] === "建議") {
-      if (undo) { uiAlert({ title: "用「改做法」改", message: "建議刪除的段落用「改做法」選刪除或不刪" }); return; }
-      await apiPost("/api/review/cutsuggest", { id: it.id, "決定": rvChosen(it) });
+      if (undo) { uiAlert({ title: "用「改做法」改", message: "按錯了用「退回上一步」；要換做法用「改做法」選剪掉或不剪" }); return; }
+      await cvPost("/api/review/cutsuggest", act({ id: it.id, "決定": rvChosen(it) }));
       await rvReload();
       return;
     } else {
@@ -921,22 +948,22 @@ function rvRenderList() {
   const lower = document.getElementById("rv-lower");
   const items = rvItems();
   const count = (f) => f === "全部" ? items.length : f === "還沒確認" ? items.filter((x) => !rvDone(x)).length
-    : items.filter((x) => x["類型"] === f).length;
+    : f === "我改過的" ? items.filter((x) => x["改過"] || cvIsKept(x)).length : items.filter((x) => x["類型"] === f).length;
   const rows = rvVisible().map((it) => {
     const key = rvKey(it);
-    const st = key === rv.cur ? `<span class="st now">目前</span>` : rvInCut(it) ? `<span class="st ok" title="落在剪掉的片段裡">✓ 通過</span>`
+    const st = key === rv.cur ? `<span class="st now">目前</span>` : rvInCut(it) ? `<span class="st ok" title="落在剪掉的片段裡">✓ 確認</span>`
       : it["涵蓋"] ? `<span class="st ok" title="已由〈${esc(it["涵蓋"]["名稱"])}〉涵蓋">✓ 已涵蓋</span>`
       : it["涵蓋消失"] ? `<span class="st warn" title="原本由〈${esc(it["涵蓋消失"]["名稱"] || "")}〉涵蓋，現在沒有了">請重新看</span>`
       : it["還缺"] ? `<span class="st warn" title="${esc(it["還缺"])}">還缺</span>`
       : it["不用處理"] ? `<span class="st skip">不用處理</span>`
-      : it["已確認"] ? `<span class="st ok">✓ 通過</span>` : `<span class="st">—</span>`;
+      : it["已確認"] ? `<span class="st ok">✓ 確認</span>` : `<span class="st">—</span>`;
     const chosen = rvChosen(it);
     const sug = rvInCut(it) ? "已剪掉（連畫面）" : it["涵蓋"] ? `跟著〈${it["涵蓋"]["名稱"]}〉換掉` : it["類型"] === "學員段落" ? ((it["建議"] || {})["做法"] === "刪除這段" && !it["短句保留"] ? "剪掉這段（連畫面）" : "學員重念")
       : rvHowLabel(chosen) || rvSuggestText(it);
     return `<li class="${key === rv.cur ? "cur" : ""} ${rvDone(it) ? "done" : ""}" data-key="${esc(key)}" tabindex="-1">
       <span class="tm">${esc(rvFmt(it.start))}</span>
       <span class="ty">${rvChip(it)}</span>
-      <span class="tx">${(it["段落外"] || []).some((q) => !q["答案"]) ? `<span class="rv-tag warn">段落外面有幾秒還沒回答</span>` : ""}${it["第5步退回"] ? `<span class="rv-tag warn" title="${esc(it["第5步退回"].join("；"))}">第 5 步要重做</span>` : ""}${it["人工新增"] ? `<span class="rv-tag">人工新增</span>` : ""}${it["代號改過"] ? `<span class="rv-tag warn">代號改過，請再看一次</span>` : ""}${esc(rvPreview(it))}</span>
+      <span class="tx">${(it["段落外"] || []).some((q) => !q["答案"]) ? `<span class="rv-tag warn">段落外面有幾秒還沒回答</span>` : ""}${it["第5步退回"] ? `<span class="rv-tag warn" title="${esc(it["第5步退回"].join("；"))}">第 5 步要重做</span>` : ""}${it["人工新增"] ? `<span class="rv-tag">人工新增</span>` : ""}${cvIsKept(it) ? `<span class="rv-tag">不改</span>` : it["改過"] ? `<span class="rv-tag">已改過</span>` : ""}${it["代號改過"] ? `<span class="rv-tag warn">代號改過，請再看一次</span>` : ""}${esc(rvPreview(it))}</span>
       <span class="sg">${esc(sug)}</span>
       ${st}</li>`;
   }).join("");
@@ -961,7 +988,7 @@ function rvMarkListRow(scroll) {
   list.querySelectorAll("li.cur").forEach((li) => {
     li.classList.remove("cur");
     const st = li.querySelector(".st.now");
-    if (st) { const it = rvItem(li.dataset.key); st.className = "st"; st.textContent = it && it["不用處理"] ? "不用處理" : it && it["已確認"] ? "✓ 通過" : "—"; if (it && it["已確認"]) st.classList.add("ok"); }
+    if (st) { const it = rvItem(li.dataset.key); st.className = "st"; st.textContent = it && it["不用處理"] ? "不用處理" : it && it["已確認"] ? "✓ 確認" : "—"; if (it && it["已確認"]) st.classList.add("ok"); }
   });
   const li = rv.cur && list.querySelector(`li[data-key="${CSS.escape(rv.cur)}"]`);
   if (!li) return;
@@ -1503,7 +1530,7 @@ function rvBindPrep(root) {
   root.querySelectorAll(".rv-real").forEach((el) => el.addEventListener("change", async () => {
     const tname = (rv.data["學員資料"] || {})["老師名稱"] || "老師";
     if (el.value === tname && !(await uiConfirm({ title: `${el.dataset.person} 其實是${tname}？`, danger: true, ok: `全部改成${tname}`, cancel: "先不要",
-      message: `這一位的段落會全部改成${tname}（不重念），並補找裡面老師提到的名字。\n只有幾段是${tname}的話，改用下面「其他」→「拆開／有幾段其實是老師」。` }))) { el.value = ""; return; }
+      message: `這一位的段落會全部改成${tname}（不重念），並補找裡面老師提到的名字。\n只有幾段是${tname}的話，改用下面「其他」→「拆開／有幾段其實是老師」。${rvLooseNote((t) => t["說話者"] === el.dataset.person)}` }))) { el.value = ""; return; }
     const res = await apiPost("/api/turns/realname", { "學員": el.dataset.person, "本名": el.value || null });
     if (res["補找到的老師名字"]) uiToast(`補找到 ${res["補找到的老師名字"]} 個老師提到的名字，已經加進清單。`);
     await reload();
@@ -1593,7 +1620,7 @@ function rvBindPrep(root) {
     const ids = [...root.querySelectorAll(".rv-splitck:checked")].map((x) => x.value);
     if (!ids.length) { uiAlert({ title: "先勾段落", message: "先勾其實是老師在講話的段落" }); return; }
     if (!(await uiConfirm({ title: `把勾的 ${ids.length} 段改成老師？`, danger: true, ok: `${ids.length} 段改成老師`, cancel: "先不要",
-      message: "改了之後這幾段不會重念，也會補找裡面老師提到的名字。" }))) return;
+      message: `改了之後這幾段不會重念，也會補找裡面老師提到的名字。${rvLooseNote((t) => ids.includes(t.id))}` }))) return;
     const res = await apiPost("/api/turns/reassign", { ids, "說話者": "老師" });
     if (res["補找到的老師名字"]) uiToast(`補找到 ${res["補找到的老師名字"]} 個老師提到的名字，已經加進清單。`);
     rv.splitOpen = null;
@@ -1722,18 +1749,8 @@ function rvEdSet(which, t) { teSet(rvEdCtx, which, t); }
 function rvRenderSettings() {
   const el = document.getElementById("rv-settings");
   const list = rv.data["已自動跳過的重疊"] || [];
-  // 10-01 第三批：還原的剪掉、消音收在這裡（不在清單、不算筆數），可以救回；人工新增的也可以從這裡刪
-  const back = rv.data["已還原"] || [];
   const gone = rv.data["已刪除"] || [];
-  const backName = (x) => `${x["類型"] === "刪除段落" ? "剪掉" : "消音"}${x["來源"] === "建議" ? `（影片分析建議的${x["建議類型"] ? "：" + x["建議類型"] : ""}）` : "（人工新增）"}`;
-  const dg = (x) => (x.end - x.start < 10 ? 1 : 0);
   el.innerHTML = `
-    <section><h3>已還原的（${back.length} 筆）</h3>
-      <p class="rv-meta">還原的剪掉、消音不會處理，也不算在清單的筆數裡。要再處理按「救回」，回到清單。</p>
-      ${back.length ? `<ul class="rv-skips">${back.map((x, i) => `<li><span class="tm">${esc(rvFmt(x.start, dg(x)))}–${esc(rvFmt(x.end, dg(x)))}</span>
-        ${esc(backName(x))}　${(x.end - x.start).toFixed(1)} 秒
-        <button class="ghost small rv-segplay" data-t="${x.start}">試聽</button> <button class="ghost small rv-unrestore" data-i="${i}">救回</button>
-        ${x["可以刪"] ? `<button class="ghost small rv-backdel" data-i="${i}">刪掉</button>` : ""}</li>`).join("")}</ul>` : `<p class="rv-meta">沒有。</p>`}</section>
     <section><h3>刪掉的紀錄（${gone.length} 筆）</h3>
       <p class="rv-meta">人工新增、後來按「刪掉」的。只是紀錄，不會處理。</p>
       ${gone.length ? `<ul class="rv-skips">${gone.map((x) => `<li>${esc(x["名稱"] || x["類型"])}（${esc(rvFmt(x.start, 1))}–${esc(rvFmt(x.end, 1))}）
@@ -1747,13 +1764,6 @@ function rvRenderSettings() {
       <ul class="rv-skips">${list.map((o) => `<li><span class="tm">${esc(rvFmt(o.start, 1))}</span> ${o.length.toFixed(2)} 秒　${esc(o["原因"] || "")}
         <button class="ghost small rv-segplay" data-t="${o.start - 2}">試聽</button> <button class="ghost small rv-rescue" data-id="${esc(o.id)}">救回</button></li>`).join("")}</ul></section>`;
   el.querySelectorAll(".rv-segplay").forEach((b) => b.addEventListener("click", () => rvSeek(Number(b.dataset.t), true)));
-  el.querySelectorAll(".rv-unrestore").forEach((b) => b.addEventListener("click", async () => {
-    const x = back[Number(b.dataset.i)];
-    if (x["來源"] === "建議") await apiPost("/api/review/cutsuggest", { id: x.id, "決定": "刪除" });
-    else await apiPost(x["類型"] === "刪除段落" ? "/api/review/cut" : "/api/review/mute", { id: x.id, "狀態": x["類型"] === "刪除段落" ? "刪除" : "消音" });
-    await rvReload();
-  }));
-  el.querySelectorAll(".rv-backdel").forEach((b) => b.addEventListener("click", () => rvDeleteManual(back[Number(b.dataset.i)])));
   el.querySelectorAll(".rv-rescue").forEach((b) => b.addEventListener("click", async () => {
     await apiPost("/api/review/overlap", { id: b.dataset.id, "救回": true }); await rvReload();
   }));

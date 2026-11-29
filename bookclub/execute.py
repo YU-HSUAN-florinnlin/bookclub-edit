@@ -1897,7 +1897,7 @@ def kept_name_rows(workdir: str | Path) -> list[dict]:
     seen: dict[str, dict] = {}
     for i, c in enumerate(cands, start=1):
         cid = str(c.get("id") or i)
-        if c.get("同一處") or not epcodes.is_kept_original(c, keep):
+        if c.get("收掉") or c.get("同一處") or not epcodes.is_kept_original(c, keep):
             continue
         card = cards.get(cid, cid)
         if card in seen:

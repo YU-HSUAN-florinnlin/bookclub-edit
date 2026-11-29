@@ -381,7 +381,13 @@ def mentioned(workdir: str | Path, chosen: set[str] | None = None,
             spell_row.setdefault(w, set()).add(row_canon(p))
     # 1016-3：「同一人」或這一集自己決定的列，名冊比對到的本名不算這一列本身（那位照樣可以有自己的一列）
     seen = {row_canon(p) for p in people if not same_pick(p)} | {w for w, cs in spell_row.items() if w in cs}
+    from bookclub import names
+
     cands_all = (wd.read_json(wd.names_path(workdir), default={}) or {}).get("candidates", [])
+    from bookclub import review
+
+    ndec = wd.read_json(review.name_decisions_path(workdir), default={}) or {}   # 收不收要看改過的起訖
+    cands_all = [c for c in names.mark_collected(workdir, cands_all, ndec) if not c.get("收掉")]   # #309：收掉的卡不列人
     extra: dict[str, dict] = {}   # 名字候選裡有、人名清單沒抓到的名冊名字
     for c in cands_all:
         k = c.get("canonical")

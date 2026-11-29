@@ -98,8 +98,8 @@ def test_bulk_skip_rules_pure():
     assert [x["id"] for x in ok] == ["T1"] and [(x["id"], why) for x, why in left] == [("T4", "還有本名"), ("S1", "建議剪掉")]
     s = review.bulk_summary(len(ok), left)
     assert s["通過"] == 1 and s["還要看"] == 2 and [k["原因"] for k in s["依類型"]] == ["還有本名", "建議剪掉"]
-    assert s["說明"].startswith("通過了 1 張，還有 2 張要看：要念的文字裡還有本名 1 張；") and "不擋「開始 AI 修改」" in s["說明"]
-    assert review.bulk_summary(3, [])["說明"] == "通過了 3 張"
+    assert s["說明"].startswith("確認了 1 張，還有 2 張要看：要念的文字裡還有本名 1 張；") and "不擋「開始 AI 修改」" in s["說明"]
+    assert review.bulk_summary(3, [])["說明"] == "確認了 3 張"
 
 
 def test_pass_all_on_fake_workdir():
@@ -332,7 +332,7 @@ def test_web_step3_buttons():
     assert not got["none"]["disabled"] and got["ro"]["disabled"]
     assert got["notes"][0].startswith("還有 3 張卡片沒看") and "③ 名冊上的人已自動換代號" in got["notes"][1] and "① " not in got["notes"][1]
     assert got["notes0"] == []
-    assert got["msg"]["title"] == "通過了 6 張" and got["msg"]["lines"] == ["建議剪掉這段：2 張"] and "不擋" in got["msg"]["note"]
+    assert got["msg"]["title"] == "確認了 6 張" and got["msg"]["lines"] == ["建議剪掉這段：2 張"] and "不擋" in got["msg"]["note"]
 
 
 def test_web_step4_folded_default_skip():

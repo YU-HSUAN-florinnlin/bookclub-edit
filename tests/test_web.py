@@ -100,7 +100,7 @@ def test_save_failure_banner():
 def test_step3_wording():
     # 09-30：主按鈕寫動作「通過」（不是狀態「未通過」）；名字卡是「不是名字，不用改」；開始前是 4 件事
     js = ((WEB / "review.js").read_text(encoding="utf-8") + (WEB / "cards.js").read_text(encoding="utf-8"))   # 10-15：卡片在 cards.js
-    assert "未通過" not in js and "✓ 已通過（再按取消）" in js
+    assert "未通過" not in js and "✓ 已確認" in js
     assert "保留原聲（不用改）" not in js and "不是名字，不用改" in js
     assert "3 件事" not in js and "開始前 4 件事" in js
 
@@ -280,7 +280,7 @@ def test_third_batch_1001():
     assert "第 5 步要重做：" in rv                                                   # 5
     assert "現在狀態" in app and "上次執行：" in app                               # 4
     assert "調整時間範圍" not in fcj   # 11：10-15 第 5 步改範圍改用第 3 步卡片的「改時間」（面板拿掉）
-    assert "已還原的（" in rv and "刪掉這一筆" in rv and "刪掉的紀錄（" in rv       # 第三批 3
+    assert "已還原的（" not in rv and "刪掉這一筆" in rv and "刪掉的紀錄（" in rv       # 第三批 3
     assert "會換掉的範圍" in rv and "裡面老師的聲音都不保留" in rv                   # 第三批 1
     for old in ("老師整句生成", "學員整句生成（", "老師 AI 重念：", "剪掉片段（連畫面）"):
         assert f'"{old}' not in rv and f">{old}" not in rv, old                   # 7：統一叫法
@@ -917,7 +917,7 @@ def test_step3_ux_1025_2():
     assert 'e.key !== "Escape" || !m || m.hidden' in rv                            # Esc 關選單
     # 3-1：一排小步驟、每件底部一顆按鈕、最後一件接「開始逐筆確認」；全部照建議通過降成連結並先確認
     assert "rv-prepchips" in rv and "這一件好了 → 下一件" in rv and "開始逐筆確認 →" in rv and 'id="rv-prepundo"' in rv
-    assert 'class="secondary rv-passbtn" id="rv-passall"' in rv and "筆照 AI 建議（不能自動通過的會留著）" in rv and "uiConfirm({ title: `把還沒確認的" in rv
+    assert 'class="secondary rv-passbtn" id="rv-passall"' in rv and "筆照 AI 建議（不能自動確認的會留著）" in rv and "uiConfirm({ title: `把還沒確認的" in rv
     # 3-2：卡片頂端一行、AI 建議在文字框上面、兩顆大的、其他收成一排小字、內部代號只放提示
     card = rv[rv.index("function rvRenderCard"):rv.index("function rvPrefill")]
     assert card.index('class="rv-cardnav"') < card.index("rv-sug") < card.index('class="rv-body"') < card.index('id="rv-pass"')

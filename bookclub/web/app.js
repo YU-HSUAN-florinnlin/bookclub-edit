@@ -958,7 +958,7 @@ async function renderExecuteBody() {
     // 10-15 總檢查修正（1015-7）：0.2.2b1 起每次組裝都是一個新版本（舊的成品檔不蓋掉）、之前的通過沿用
     if (!(await uiConfirm({ title: "只重新組裝（不重新生成）？", ok: "只重新組裝", cancel: "先不要", message: [
       "・生成好的聲音都不動，不會重新生成。",
-      "・會多一個版本，舊的成品檔不動；之前的通過沿用。",
+      "・會多一個版本，舊的成品檔不動；之前的確認沿用。",
       "・第 5 步：內容變了的（例如接縫、停格的做法改了）回到「還沒看」，那附近看過的部分也要重看。",
       `・${SHOW_EXEC_ETA ? `整支約 ${Math.round((ra["預估秒數"] || 0) / 60)} 分鐘，` : ""}跑的時候第 3 步不能修改。`].join("\n") }))) return;
     try { await apiPost("/api/execute/start", { start: null, end: null, methods: [document.getElementById("exMethod").value], "只重新組裝": true }, { quiet: true }); }

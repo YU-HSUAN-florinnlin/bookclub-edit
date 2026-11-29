@@ -53,7 +53,7 @@ DURATION_TOLERANCE_S = 1.0
 PACK_MARGIN_BYTES = 200_000_000
 # 比「交接後有沒有動過」時不算的欄位（打開第 3 步就會累加的計時）
 VOLATILE_KEYS = {"覆核/覆核決定.json": ("覆核秒數",), "校對/段落.json": ("起點自動修正",)}
-# 「交接後有沒有動過」只比人做的判斷（審查 M2）：第 3 步的決定、代號、學員聲線、參考音與底噪的選擇、第 5 步的通過／退回、
+# 「交接後有沒有動過」只比人做的判斷（審查 M2）：第 3 步的決定、代號、學員聲線、參考音與底噪的選擇、第 5 步的確認／退回、
 # 修改需求的卡片／版本／成品狀態、第 4 步做出的生成紀錄與處理紀錄、工作區設定。其他一律不比，例如：
 # `修改需求/格式.json`（打開第 3、5 步就會同步）、`修改需求/看過.json`、`修改需求/歷史.jsonl`、`修改需求/生成句.json`、
 # 升級產物（`修改需求/升級前備份_*`、升級報告）、`覆核/成品檢查.json` 裡的看過區段與量長度欄位、`transcript/`、
@@ -525,7 +525,7 @@ CHANGE_LABELS = (   # 確認視窗用的白話分類（不列檔名；宇軒 10-
     (("生成/學員聲線.json",), "第 3 步的學員聲線"),
     (("參考音/",), "第 2 步的老師參考音或底噪"),
     (("生成/",), "第 4 步的 AI 修改紀錄"),
-    (("覆核/成品檢查.json",), "第 5 步的通過／退回"),
+    (("覆核/成品檢查.json",), "第 5 步的確認／退回"),
     (("修改需求/",), "第 5 步的修改需求卡片"),
     (("工作區設定.json",), "片頭片尾設定"),
 )
@@ -1348,6 +1348,13 @@ def import_into(target: Path, zip_path: Path, m: dict, video: Path, *, existing:
     finally:
         if staging.exists() and not staging.is_symlink():
             shutil.rmtree(staging, ignore_errors=True)
+    try:   # #309：換了一份紀錄，帶來的、原本的「退回上一步」「併回切開前」都不能用
+        from bookclub import undo, unsplit
+
+        undo.forget_all(target)
+        unsplit.forget_all(target)
+    except OSError:
+        pass
     cache = target / "web快取"
     if existing and cache.is_dir() and not cache.is_symlink():
         shutil.rmtree(cache, ignore_errors=True)   # 播放用的快取，用到再切（換成對方的成品後舊的對不上）

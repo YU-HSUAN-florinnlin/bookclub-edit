@@ -797,16 +797,24 @@ def assign_words(sentences: list[dict], words: list[dict], max_gap_s: float = 0.
     return out
 
 
-def append_candidates(workdir: str | Path, sentence_ids: list[str], tag: str = "段落改成老師後補找") -> int:
+FLIP_TAG = "段落改成老師後補找"
+# #309：學員段落改成老師時自動補找「建出來」的候選記這一欄（值＝那一句當時的指紋）。那一段回到學員就收掉
+FLIP_FIELD = "改成老師補找"
+COLLECTED = "收掉"            # 讀的時候才標在候選上（不寫檔）：不顯示、第 4 步不處理
+
+
+def append_candidates(workdir: str | Path, sentence_ids: list[str], tag: str = FLIP_TAG,
+                      flipped: list[str] | tuple = ()) -> int:
     """第 3 步把一段學員段落改成老師（09-29 宇軒：那段其實是老師在講話）之後，補找這幾句裡老師提到的名字，
     加在 `名字候選.json` 最後面（原本的候選編號不變，覆核決定照舊對得上）。回傳補了幾筆；還沒跑過找名字回傳 0。
     10-16 審查（#234）：掃的時候不拿鎖、掃完拿 `epcodes._auto_lock` 重讀再接上（以前讀→掃→寫整份，掃的途中
-    背景補找加進去的名字會被蓋掉）。掃的途中第 1 步重跑或逐字稿改了：放棄這輪，重掃（最多 3 次）。"""
+    背景補找加進去的名字會被蓋掉）。掃的途中第 1 步重跑或逐字稿改了：放棄這輪，重掃（最多 3 次）。
+    `flipped`（#309）：這一步從學員段落改成老師的句子；在這些句子裡新建的候選記下來，改回學員時收掉。"""
     for _ in range(3):
         scan = scan_candidates(workdir, sentence_ids)
         if scan is None:
             return 0
-        n = merge_candidates(workdir, scan, tag)
+        n = merge_candidates(workdir, scan, tag, flipped)
         if n is not None:
             return n
     print("⚠️ 補找名字：掃的途中名字候選或逐字稿一直在變（連 3 輪），這次沒有補上；漏抓的名字請到第 3 步用「＋新增修改」補")
@@ -848,7 +856,11 @@ def _scan_fingerprint(cur: dict, sents: list[dict], ids: set[str]) -> list:
     return [cur.get("輸入指紋"), fingerprint([[s.get("id"), s.get("text")] for s in sents if s.get("id") in ids])]
 
 
-def merge_candidates(workdir: str | Path, scan: dict, tag: str) -> int | None:
+def _same_hit(a: dict, b: dict) -> bool:
+    return a.get("sentence_id") == b.get("sentence_id") and abs(a["start"] - b["start"]) < 0.05
+
+
+def merge_candidates(workdir: str | Path, scan: dict, tag: str, flipped: list[str] | tuple = ()) -> int | None:
     """`scan_candidates` 的結果拿鎖接上：重讀名字候選（掃的途中別人可能改過）、去掉已經有的、加在最後面、代號對齊。
     回傳加了幾筆；掃的途中第 1 步重跑或逐字稿改了（指紋不一樣）回 None（這輪不算，要重掃）。"""
     from bookclub import epcodes
@@ -863,13 +875,148 @@ def merge_candidates(workdir: str | Path, scan: dict, tag: str) -> int | None:
         if scan.get("指紋") is not None and scan["指紋"] != _scan_fingerprint(cur, sents, set(scan.get("句子") or [])):
             return None
         old = cur.get("candidates", [])
-        new = [c for c in scan["candidates"]
-               if not any(o.get("sentence_id") == c.get("sentence_id") and abs(o["start"] - c["start"]) < 0.05 for o in old)]
-        if new:
+        new = [c for c in scan["candidates"] if not any(_same_hit(o, c) for o in old)]
+        by_id = {s.get("id"): s for s in sents}
+        kept = 0   # #309：別的補找自己也掃得到這一句（聲紋判老師）→ 那張不再算「改成老師才有的」，免得收掉後漏建
+        if tag != FLIP_TAG:
+            for o in old:
+                if FLIP_FIELD in o and (by_id.get(o.get("sentence_id")) or {}).get("label") == "老師" \
+                        and any(_same_hit(o, c) for c in scan["candidates"]):
+                    del o[FLIP_FIELD]
+                    kept += 1
+        if new or kept:
             for c in new:
                 c["補找"] = tag
+                sid = c.get("sentence_id")
+                if sid in set(flipped) and sid in by_id:
+                    c[FLIP_FIELD] = _sentence_mark(by_id[sid])
             cur["candidates"] = old + new
             cur.setdefault("統計", {})["總筆數"] = len(cur["candidates"])
             write_json(names_path(workdir), cur)
             epcodes.sync(workdir)
         return len(new)
+
+
+# ---------- #309：改成老師才補找到的名字卡，那一段回到學員就收掉 ----------
+# 不從名字候選檔拿掉（名字覆核決定照第幾筆記）。「收掉」不存檔，每次讀的時候照現在的段落算，所以改回學員、併回、
+# 退回上一步哪一條路都一樣；再改成老師，卡片跟原本的決定就回來。判斷不清的一律保留。
+
+SPAN_SLACK = 0.05
+
+
+def _sentence_mark(s: dict) -> str:
+    from bookclub.workdir import fingerprint as data_fingerprint
+
+    return data_fingerprint([s.get("id"), s.get("text"), s.get("start"), s.get("end")])
+
+
+def collected(workdir: str | Path, candidates: list[dict], decisions: dict, turns: list[dict] | None = None) -> set[int]:
+    """要收掉的候選順位（1 起算）。`candidates` 是名字候選檔原本的清單；`turns` 沒給就用現在的段落。只讀。
+
+    要同時成立：有記「改成老師才建的」、那一句跟記的時候一樣、列著那一句的段落全部是學員、
+    名字的時間沒有碰到任何老師段落或人工標的老師整段（切在一句中間之類分不清的就保留）。"""
+    from bookclub import review
+    from bookclub import turns as turns_mod
+    from bookclub.workdir import read_json as read, speakers_path
+
+    mine = [(i, c) for i, c in enumerate(candidates, start=1) if FLIP_FIELD in c]
+    if not mine:
+        return set()
+    workdir = Path(workdir)
+    if turns is None:
+        turns = (read(turns_mod.turns_path(workdir), default={}) or {}).get("段落") or []
+    sents = {s.get("id"): s for s in (read(speakers_path(workdir), default={}) or {}).get("sentences", [])}
+    teacher = [(t["start"], t["end"]) for t in turns if t.get("說話者") == "老師"]
+    teacher += [(m["start"], m["end"]) for m in review.load_decisions(workdir)["人工名字"] if m.get("老師整段")]
+    out = set()
+    for i, c in mine:
+        sid = c.get("sentence_id")
+        if sid not in sents or c[FLIP_FIELD] != _sentence_mark(sents[sid]):
+            continue
+        owners = [t for t in turns if sid in (t.get("句子") or [])]
+        if not owners or any(t.get("說話者") in (None, "老師") for t in owners):
+            continue
+        a, b = (decisions.get(str(i)) or {}).get("改過的起訖") or (c["start"], c["end"])
+        if any(min(b, e) - max(a, s) > SPAN_SLACK for s, e in teacher):
+            continue
+        out.add(i)
+    return out
+
+
+def mark_collected(workdir: str | Path, candidates: list[dict], decisions: dict) -> list[dict]:
+    """收掉的候選加上 `收掉`（回傳新清單，順位不變）。"""
+    gone = collected(workdir, candidates, decisions)
+    return [{**c, COLLECTED: True} if i in gone else c for i, c in enumerate(candidates, start=1)] if gone else candidates
+
+
+def collect_preview(workdir: str | Path, turns_after: list[dict]) -> list[str]:
+    """段落變成 `turns_after` 的話，會收掉哪幾張「人做過決定」的名字卡：確認視窗用的話（只寫時間、類型、選過什麼，
+    不寫卡片裡的字）。只讀。"""
+    from bookclub import nameplan, review
+    from bookclub.workdir import fmt_time, names_path
+
+    workdir = Path(workdir)
+    raw = (read_json(names_path(workdir), default=None) or {}).get("candidates", [])
+    if not any(FLIP_FIELD in c for c in raw):
+        return []
+    decisions = read_json(review.name_decisions_path(workdir), default={}) or {}
+    newly = collected(workdir, raw, decisions, turns_after) - collected(workdir, raw, decisions)
+    if not newly:
+        return []
+    eff = review.effective_name_candidates(workdir, raw, decisions)
+    shown = review.card_decisions(eff, decisions)
+    cards = review.card_of(eff)
+    by_card: dict[str, list[int]] = {}
+    for i in sorted(newly):
+        by_card.setdefault(cards.get(str(i), str(i)), []).append(i)
+    out = []
+    for ids in by_card.values():
+        ds = [shown.get(str(i)) or {} for i in ids]
+        did = []
+        hows = [d["做法"] for d in ds if d.get("做法") and d["做法"] != nameplan.WHOLE]
+        if hows:
+            did.append(f"做法選了「{hows[0]}」")
+        tags = sorted({t for d in ds for t in d.get("tags") or []})
+        did += [f"標了「{t}」" for t in tags]
+        for field, word in (("改稿", "改過要念的字"), ("整句起訖", "改過重念範圍"), ("改過的起訖", "改過時間"),
+                            ("選的人", "改選過是誰"), ("note", "寫過備註"), ("已確認", "按過確認")):
+            if any(d.get(field) for d in ds):
+                did.append(word)
+        if not did:
+            continue
+        line = f"{fmt_time(eff[ids[0] - 1]['start'])} 的「老師提到名字」名字卡（{'、'.join(did)}）"
+        if any((decisions.get(str(i)) or {}).get("排除的詞") for i in ids):
+            line += "：排除清單裡這張卡加的詞會一起拿掉，之後再改成老師，這張卡回到未決定"
+        out.append(line)
+    return out
+
+
+def settle_collected(workdir: str | Path) -> None:
+    """段落改過之後呼叫：收掉的卡裡有自己加進排除清單的詞 → 照「取消不是名字」的規則拿掉那個詞、標記取消、回到未確認。
+    清單原本就有的詞（那張卡沒記 `排除的詞`）不動。"""
+    from bookclub import review, undo
+    from bookclub.workdir import names_path
+
+    workdir = Path(workdir)
+    raw = (read_json(names_path(workdir), default=None) or {}).get("candidates", [])
+    if not any(FLIP_FIELD in c for c in raw):
+        return
+    with undo.lock, review._lock:
+        path = review.name_decisions_path(workdir)
+        decisions = read_json(path, default={}) or {}
+        gone = collected(workdir, raw, decisions)
+        terms = {decisions[str(i)]["排除的詞"] for i in gone if (decisions.get(str(i)) or {}).get("排除的詞")}
+        if not terms:
+            return
+        from bookclub.server import _remove_exclusion
+
+        for term in terms:
+            _remove_exclusion(term)
+        for i in gone:
+            d = decisions.get(str(i))
+            if d is None or raw[i - 1].get("matched_text") not in terms:
+                continue
+            d["tags"] = [t for t in d.get("tags") or [] if t not in undo.NOT_NAME]
+            d["已確認"] = False
+            d.pop("排除的詞", None)
+        write_json(path, decisions)

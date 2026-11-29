@@ -692,6 +692,8 @@ def item_index(workdir: str | Path, dec: dict | None = None, turns: list[dict] |
     cards = card_of(ncands)   # 10-03 補修：併進別張卡的（同一處、同一句同代號），第 3 步那一張是主卡
     for i, c in enumerate(ncands, start=1):
         cid = str(c.get("id") or i)
+        if c.get("收掉"):
+            continue
         whole = bool(c.get("老師整段"))
         put([f"名字:{cid}"], "名字", cid, f"{'老師重念' if whole else '老師提到名字'} {wd.fmt_time(c['start'])}",
             c["start"], c["end"], f"名字:{cards.get(cid, cid)}", "名字", 老師整段=whole,
@@ -756,7 +758,7 @@ def same_spot_groups(candidates: list[dict], decisions: dict) -> dict[int, int]:
         return bool((decisions.get(str(i)) or {}).get("已確認"))
 
     pool = [(i, c) for i, c in enumerate(candidates, start=1)
-            if not c.get("敏感詞") and c.get("sentence_id") is not None and "start" in c and "end" in c]
+            if not c.get("收掉") and not c.get("敏感詞") and c.get("sentence_id") is not None and "start" in c and "end" in c]
     pool.sort(key=lambda x: (str(x[1]["sentence_id"]), float(x[1]["start"]), x[0]))
     groups: list[list[tuple[int, dict]]] = []
     for i, c in pool:
@@ -806,7 +808,7 @@ def name_card_groups(cands: list[dict], decisions: dict) -> dict[int, dict]:
 
     by: dict[tuple, list[tuple[int, dict]]] = {}
     for i, c in enumerate(cands, start=1):
-        if c.get("同一處") or c.get("敏感詞") or c.get("人工新增") or c.get("sentence_id") is None \
+        if c.get("收掉") or c.get("同一處") or c.get("敏感詞") or c.get("人工新增") or c.get("sentence_id") is None \
                 or not (c.get("代號") or "").strip() or "start" not in c or "end" not in c:
             continue
         by.setdefault((str(c["sentence_id"]), c["代號"].strip()), []).append((i, c))
@@ -968,8 +970,12 @@ def effective_name_candidates(workdir: Path, candidates: list[dict], decisions: 
 
     自動抓到的照舊用順位當 id（不帶 `id` 欄位，`nameplan.build_plan` 照舊編號）；人工補的帶 `id`（NM001…），
     這樣重跑找名字、候選變多也不會跟人工補的撞號。對齊過的時間已經留過停頓，建議緩衝歸零。
-    `nameplan.compute_plan` 與覆核工作台共用，兩邊看到的名字一樣。"""
+    `nameplan.compute_plan` 與覆核工作台共用，兩邊看到的名字一樣。
+    #309：改成老師才補找到、那一段又回到學員的帶 `收掉`（順位不變；不併卡，用的人要跳過）。"""
+    from bookclub import names
+
     out = []
+    candidates = names.mark_collected(workdir, candidates, decisions)
     merged = same_spot_groups(candidates, decisions)   # 10-03 第八批（#12）：同一處只出一張卡
     for i, c in enumerate(candidates, start=1):
         d = decisions.get(str(i), {}) or {}
@@ -1020,7 +1026,10 @@ def _names_items(workdir: Path, sents: list[dict]) -> list[dict]:
     words = merged.get("words") or []
     extend = nameplan.extend_enabled(merged)   # 10-04 #62：新做法轉的工作區，重念範圍延伸到標點或停頓
     student_ranges = nameplan.student_name_ranges(workdir) if extend else []   # 延伸不能碰到別的名字
-    cands = effective_name_candidates(workdir, result.get("candidates", []), decisions)
+    from bookclub import names
+
+    raw = result.get("candidates", [])
+    cands = effective_name_candidates(workdir, raw, decisions)
     raw_decisions, decisions = decisions, card_decisions(cands, decisions)   # 10-03 補修：一張卡的決定套到同一句同代號每一處
     blocked = set()
     if extend:   # 剪掉的片段跟 nameplan.compute_plan 同一個算法，卡片跟計畫的延伸判斷才會一樣
@@ -1029,6 +1038,8 @@ def _names_items(workdir: Path, sents: list[dict]) -> list[dict]:
         blocked = nameplan.no_extend_groups(cands, decisions, ordered, cut=cut)
     for i, c in enumerate(cands, start=1):
         cid = str(c.get("id") or i)
+        if c.get("收掉"):
+            continue
         if c.get("同一處"):   # 10-03 第八批（#12）：同一處比中好幾個人，併進主卡（主卡寫「也可能是」）
             continue
         if c.get("同一張卡") and c["同一張卡"] != cid:   # 10-03 補修：同一句、同一個代號的另一處，併進主卡
@@ -1081,6 +1092,8 @@ def _names_items(workdir: Path, sents: list[dict]) -> list[dict]:
             whole["字太少"] = bool(shown) and nameplan.too_short(shown, src)
         items.append({
             "類型": "名字", "id": cid, "start": c["start"], "end": c["end"],
+            **({"補找卡": True} if any(names.FLIP_FIELD in raw[int(k) - 1] for k in (c.get("同一張卡候選") or [cid])
+                                     if k.isdigit() and 0 < int(k) <= len(raw)) else {}),
             **({"沒英文名照原聲": True} if nameplan.no_code_keep(c, d) else {}),   # 10-18 #246 修法 5：卡片寫照原聲留著
             "sentence_html": _highlight_sentence(sentence, c.get("matched_text", ""), c.get("位置", "")),
             "整句": whole, "老師整段": bool(c.get("老師整段")),
@@ -1225,15 +1238,14 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
         if t["說話者"] == "老師":
             if t.get("說話者是人改的"):   # 10-01 2-3：人改成老師的段落照樣列出來（看得到、改得回來），不擋進度
                 items.append({"類型": "改成老師", "id": t["id"], "序": k + 1, "start": t["start"], "end": t["end"],
-                              "原文": t.get("原文", ""), "校對稿": t.get("校對稿", ""), "說話者": "老師",
+                              "原文": t.get("原文", ""), "校對稿": t.get("校對稿", ""), "說話者": "老師", "改老師前": t.get("改老師前"),
                               "已確認": False, "人工新增": bool(t.get("人工新增")), **_align_info(t),
-                              "建議": {"做法": "保留老師原聲", "原因": "你把這一段改成老師：照原聲留著。要改回學員、改時間、"
-                                                            "或改成老師重念，在「改做法」裡選"},
+                              "建議": {"做法": "保留老師原聲", "原因": "你把這一段改成老師：照原聲留著"},
                               "不用處理": "改成老師（原聲），不用處理"})
             continue
         draft, changes = (t["校對稿"], []) if t["已確認"] else replace_real_names(t["校對稿"], table)
         keep = voices.get(t["說話者"]) == "保留原聲"
-        why = "逐字稿沒錯字就按通過"   # 10-16 #225：原本「逐字稿看過、沒有錯字就通過（成品會照這份文字重念）」跟建議那一行重複
+        why = "逐字稿沒錯字就按確認"   # 10-16 #225：原本「逐字稿看過、沒有錯字就通過（成品會照這份文字重念）」跟建議那一行重複
         if changes:   # 10-17 #247：拿掉的名字（沒有代號）寫白話「『小安』拿掉了」，不再出現「換成代號：；」的空冒號
             codes = sorted({c["換成"] for c in changes if c["換成"]})
             gone = list(dict.fromkeys(c["原字"] for c in changes if not c["換成"]))
@@ -1248,10 +1260,15 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
                       "問老師": bool(t.get("問老師")), "問老師備註": t.get("問老師備註", ""),
                       "內容類型": t.get("內容類型"), "換人依據": t.get("換人依據"), "手動標記": bool(t.get("手動標記")),
                       "學員是猜的": bool(t.get("學員是猜的")), "含本名": has_real_name(draft, words),
+                      # #309／#312：沒有逐字稿句子的段落改成老師會整段拿掉；上一段是老師不放「併進上一段」
+                      "沒有句子": not t.get("句子"), "上一段是老師": k > 0 and turns[k - 1]["說話者"] == "老師",
                       "人工新增": bool(t.get("人工新增")), **_align_info(t),
                       "代號改過": t.get("代號改過"),   # 09-30：epcodes.propagate 改了代號、改回還沒確認的
                       "建議": {"做法": "通過", "原因": why},
                       "短句保留": bool(t.get("短句保留")),
+                      # #309：跟預設不一樣（改過字、說話者、短句做法）
+                      "改過": not t.get("人工新增") and bool(t.get("說話者是人改的") or t.get("短句保留")
+                                                       or t["校對稿"] not in (t["原文"], replace_real_names(t["原文"], table)[0])),
                       "不用處理": "保留原聲，不用校對逐字稿" if keep else skip_reason(t["start"], t["end"])})
         tv = turnvoice.turn_voice(t, sents, sent_by_id)   # 10-04 #127：聲音多半是老師 → 卡片上提醒（不擋通過）
         if tv and tv["多半是老師"]:
@@ -1396,6 +1413,15 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
             it["段落外"] = outside[it["id"]]
     items.sort(key=lambda x: (x["start"], x["類型"]))
     restored.sort(key=lambda x: x["start"])
+    try:   # #309：改過／不改的標示、能不能「照 AI 建議」「退回上一步」
+        from bookclub import undo
+
+        undo.annotate(workdir, items, restored, dec)
+        from bookclub import unsplit
+
+        unsplit.annotate(workdir, items)   # 「併回切開前」
+    except Exception as exc:  # noqa: BLE001 — 算不出來不擋工作台
+        print(f"⚠️ 卡片的改過標示算不出來：{type(exc).__name__}")
 
     # 09-30：每位要重念的學員用哪個聲線（依男女輪流配；網頁載入不估基頻，性別不知道的寫「開始生成時自動配」）
     try:
@@ -1491,8 +1517,12 @@ def _dup_codes(workdir: Path, tdata: dict) -> dict:
     from bookclub import epcodes
 
     here = {p["本名"] for p in tdata.get("學員", {}).values() if p.get("本名")}
-    here |= {c.get("canonical") for c in (wd.read_json(wd.names_path(workdir), default={}) or {}).get("candidates", [])
-             if c.get("canonical") and not c.get("敏感詞")}
+    from bookclub import names
+
+    found = (wd.read_json(wd.names_path(workdir), default={}) or {}).get("candidates", [])
+    ndec = wd.read_json(name_decisions_path(workdir), default={}) or {}   # 收不收要看改過的起訖
+    here |= {c.get("canonical") for c in names.mark_collected(workdir, found, ndec)
+             if c.get("canonical") and not c.get("敏感詞") and not c.get("收掉")}
     return epcodes.duplicates(workdir, here)
 
 
@@ -1628,7 +1658,7 @@ def bulk_summary(passed: int, left: list[tuple[dict, str]]) -> dict:
     for _it, why in left:
         count[why] = count.get(why, 0) + 1
     kinds = [{"原因": k, "說明": text, "筆數": count[k]} for k, text in BULK_SKIP if count.get(k)]
-    text = f"通過了 {passed} 張"
+    text = f"確認了 {passed} 張"
     if left:
         text += f"，還有 {len(left)} 張要看：" + "；".join(f"{x['說明']} {x['筆數']} 張" for x in kinds)
         text += "。這些不擋「開始 AI 修改」，沒看的照目前的設定做"
@@ -1861,7 +1891,7 @@ def save_name(workdir: str | Path, cid: str, fields: dict) -> dict:
                     break
         if stuck:
             undo("已確認")
-            raise ValueError(f"這一筆還不能通過：{stuck['原因']}。先在卡片上把「老師 AI 聲音要重念的句子」改好（名字寫成代號），"
+            raise ValueError(f"這一筆還不能確認：{stuck['原因']}。先在卡片上把「老師 AI 聲音要重念的句子」改好（名字寫成代號），"
                              "或在「改做法」選直接消音。不處理的話，成品會照原聲念出名字。")
     added = removed = False
     for k in synced:   # 10-03 補修：同一張卡的每一筆各自把抓到的字加進／拿出排除清單
@@ -1876,8 +1906,10 @@ def save_name(workdir: str | Path, cid: str, fields: dict) -> dict:
         a_k = r_k = False
         if is_not_name and term:
             a_k = _append_exclusion(term, "、".join(t for t in dk["tags"] if t in ("是地名", "不是名字")))
-        elif not is_not_name:   # 09-30：取消「不是名字」，連排除清單一起拿掉（不然以後這個寫法永遠抓不到）
-            r_k = _remove_exclusion(dk.get("排除的詞") or term or "")
+        elif not is_not_name and dk.get("排除的詞"):
+            # 09-30：取消「不是名字」，連排除清單一起拿掉（不然以後這個寫法永遠抓不到）。#310：只拿掉這張卡自己
+            # 加進去的（有記 `排除的詞`）；清單裡原本就有的詞（別集、別張卡加的）不動
+            r_k = _remove_exclusion(dk["排除的詞"])
         with _lock:
             decisions = wd.read_json(name_decisions_path(workdir), default={}) or {}
             dd = decisions.setdefault(k, dk)
@@ -1945,7 +1977,7 @@ def save_overlap(workdir: str | Path, oid: str, fields: dict) -> dict:
                 dec = load_decisions(workdir)
                 dec["重疊"].setdefault(str(oid), {})["已確認"] = False
                 _save_decisions(workdir, dec)
-            raise ValueError(f"這一處還不能通過：{why}")
+            raise ValueError(f"這一處還不能確認：{why}")
     return {"ok": True, "id": oid, "決定": d}
 
 
@@ -2150,6 +2182,9 @@ def manual_edit(workdir: str | Path, fields: dict) -> dict:
     if b <= a:
         raise ValueError("終點要晚於起點")
     iid = str(fields["id"]) if fields.get("id") else None
+    dry = fields.get("試跑收卡") is True   # #309：只回會收掉哪幾張名字卡，不存
+    if dry and (kind != "學員發言" or (not iid and str(fields.get("說話者") or "") == "老師")):
+        return {"ok": True, "收掉": []}
     rule = kind
     if kind == "名字" and iid and any(x["id"] == iid and x.get("老師整段") for x in load_decisions(workdir)["人工名字"]):
         rule = "學員發言"   # 10-01：人工標的老師整段（一整段老師的話）改時間對齊句子邊界，跟新增時一樣；對字會縮回名字附近
@@ -2160,6 +2195,8 @@ def manual_edit(workdir: str | Path, fields: dict) -> dict:
     else:
         al = align_range(workdir, rule, a, b)
     info = {"標的起訖": al["標的起訖"], "對齊": al["對齊"], "對齊到": al["對齊到"]}
+    if dry:
+        return {"ok": True, "收掉": _student_preview(workdir, iid, al, fields)}
     if kind == "刪除段落":
         new_id = _manual_cut(workdir, iid, al, info)
     elif kind == "局部消音":
@@ -2183,6 +2220,18 @@ def manual_edit(workdir: str | Path, fields: dict) -> dict:
         new_id = _manual_student(workdir, iid, al, info, fields)
     return {"ok": True, "類型": "學員段落" if kind == "學員發言" else kind, "id": new_id, "新增": iid is None,
             "對齊結果": {k: al[k] for k in ("start", "end", "標的起訖", "對齊", "對齊到")}}
+
+
+def _student_preview(workdir: Path, iid: str | None, al: dict, fields: dict) -> list[str]:
+    from bookclub import names
+    from bookclub import turns as turns_mod
+
+    if iid:
+        data = wd.read_json(turns_mod.turns_path(workdir)) or {}
+        sent = {s["id"]: s for s in (wd.read_json(wd.speakers_path(workdir)) or {}).get("sentences", [])}
+        return names.collect_preview(workdir, retime_turns(data["段落"], iid, al["start"], al["end"], sent))
+    return turns_mod.mark_student(workdir, al["start"], al["end"], str(fields.get("說話者") or "新學員"),
+                                  dry_run=True)["收掉"]
 
 
 def _manual_cut(workdir: Path, iid: str | None, al: dict, info: dict) -> str:

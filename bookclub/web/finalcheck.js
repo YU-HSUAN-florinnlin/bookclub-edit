@@ -60,7 +60,7 @@ const FC_REDO_LABEL = "要重做";   // 10-15 要修改合併（1015-4）：退�
 
 // 範圍外的卡（資料欄位 c["這一版沒處理到"]）給老師看的字：之前的版本通過過＝「已通過（沿用上一版）」、綠色系（cls ok，
 // 10-15 宇軒驗證回饋三、四）；舊版畫面上之前沒通過過的＝「這一版沒做這張」
-const FC_OUT_PASSED = "已通過（沿用上一版）", FC_OUT_PASSED_NOTE = "這版沒改到這裡，不用再看";
+const FC_OUT_PASSED = "已確認（沿用上一版）", FC_OUT_PASSED_NOTE = "這版沒改到這裡，不用再看";
 const FC_OUT_NONE = "這一版沒做這張", FC_OUT_NONE_NOTE = "這一版的成品沒有處理這一張";
 // 卡片標籤：{text, cls, small: [小字]}（31 號設計 §6.3）
 function fcCardLabel(c) {
@@ -78,7 +78,7 @@ function fcCardLabel(c) {
   if (c["狀態"] === FC_ST.EDITED) small.push(c["第3步改過"] ? "在第 3 步改過" : "已改");   // 10-15 第2段審查修正（第 6 條）
   const cls = { [FC_ST.NOT_MADE]: "made", [FC_ST.TODO]: "todo", [FC_ST.OK]: "ok", [FC_ST.BACK]: "back", [FC_ST.EDITED]: "edited" }[c["狀態"]] || "todo";
   // 10-15 要修改合併（1015-4）：退回、已改，等重做對老師一律寫「要重做」（已改的小字「已改」；原因在底下一行）
-  const text = c["狀態"] === FC_ST.OK ? "通過 ✓" : [FC_ST.BACK, FC_ST.EDITED].includes(c["狀態"]) ? FC_REDO_LABEL : c["狀態"];
+  const text = c["狀態"] === FC_ST.OK ? "已確認 ✓" : [FC_ST.BACK, FC_ST.EDITED].includes(c["狀態"]) ? FC_REDO_LABEL : c["狀態"];
   return { text, cls, small };
 }
 
@@ -351,28 +351,36 @@ const FC_CARD_CTX = {
   moreOpen: () => fc.fix.open && FC_FIX_FULL.includes(fc.fix.pick),   // 10-15 宇軒驗證回饋二：選「裡面有老師的聲音」也算
   toggleMore: () => fcOpenFix(FC_FIX_FULL.includes(fc.fix.pick) ? fc.fix.pick : FC_FIX_OTHER),
   rerender: () => fcRenderRight(),
-  noteUndo: (u) => { fc.undo = { ...u, card: fc.cur, ver: (fc.data || {})["目前版本"] }; },   // 10-16 #225：「復原」記下原本的樣子（離開這張卡就不見）
+  beforeUndo: () => { fc.nextData = null; },
+  afterKeep: () => { fc.nextData = null; fcFixReset(); },   // 11-29：「這段不要改」按完就收起「要修改」那一塊（不然一整塊說明還開著）
+  noteUndo: (u) => { fc.undo = u ? { ...u, card: fc.cur, ver: (fc.data || {})["目前版本"] } : null; },   // 10-16 #225：「復原」記下原本的樣子（離開這張卡就不見）
 };
 
 // 10-16 #225 宇軒：第 5 步按錯了可以「復原」——第 3 步改回按之前的樣子，再拿掉「已改，等重做」（內容跟這一版一樣才拿）
-const FC_UNDO_LABEL = { teacher: "把這段改成老師", split: "切開這一段", who: "改說話者" };
+// #309：切開的退回改走第 3 步同一套「併回切開前」（`cvUnsplitHtml`），這裡只剩改成老師、改說話者
+const FC_UNDO_LABEL = { teacher: "把這段改成老師", who: "改說話者" };
+function fcUnsplitHtml(c) {
+  return !fcOld() && !(fc.data && fc.data["AI執行中"]) ? cvUnsplitHtml(fcItemOf(c)) : "";
+}
 function fcUndoHtml(c) {
   const u = fc.undo;
   // 換了卡（點清單、影片播過去自動換、換版本…）或換了版本（重做出新的一版）：「復原」就不見（審查建議 2）
   if (u && (u.card !== c.id || u.ver !== (fc.data || {})["目前版本"])) fc.undo = null;
-  if (!fc.undo) return "";
+  if (!fc.undo) {   // #309：取消要重做、退回上一步（第 3 步同一個位置）
+    if (fcCanUndo(c, fcOld())) return `<div class="rv-undo" id="fc-redo-undo"><span>已標成要重做。按錯了？</span><button class="ghost small" id="fc-back-undo">退回上一步</button></div>`;
+    const it = fcItemOf(c);
+    return it && !fcOld() && !(fc.data && fc.data["AI執行中"]) ? cvUndoHtml(it) : "";
+  }
   return `<div class="rv-warnline fc-undo">已${esc(FC_UNDO_LABEL[u.kind] || "改了")}。按錯了？<button class="ghost small" id="fc-undo">復原</button></div>`;
 }
 async function fcUndo() {
   const u = fc.undo;
   if (!u) return;
+  if (!(await cvAskCollect("/api/turns/save", { id: u.id, "說話者": u.who }))) return;
   const btn = document.getElementById("fc-undo");
   if (btn) { btn.disabled = true; btn.textContent = "復原中…"; }
   try {
-    // 切開：照新段落原本的順序一段一段併回（倒著併會留下「句尾切點」，審查必修 1）
-    if (u.kind === "split") for (const id of (u.made || [])) await apiPost("/api/turns/merge", { id });
-    // 切開沒動說話者：不送（送了會記成「說話者是人改的」）
-    await apiPost("/api/turns/save", { id: u.id, "校對稿": u.text, "已確認": u.ok, ...(u.kind === "split" ? {} : { "說話者": u.who }) });
+    await apiPost("/api/turns/save", { id: u.id, "校對稿": u.text, "已確認": u.ok, "說話者": u.who });
     const r = await apiPost("/api/final/unedited", { "鍵": `學員段落:${u.id}` }, { quiet: true });
     if (r && r["頁面"]) fc.nextData = { data: r["頁面"], at: Date.now() };
     fc.undo = null;
@@ -450,8 +458,8 @@ function fcOld() { return !!(fc.data && fc.data["看的是舊版"]); }
 // 10-15 宇軒驗證回饋六：「要修改」另外判斷（fcCanFix），所有卡都能按
 // 10-16 #225 宇軒：「通過」變灰時，旁邊問號寫原因
 function fcPassOffText(c) {
-  if (c && c["這一版沒處理到"]) return "這張是上一版通過的，這一版沒改到這裡，不用再判斷。";
-  if (c && c["狀態"] === FC_ST.EDITED) return `這張改過了，要回第 4 步按「更新成品」做出新的一版，才能看、才能通過。${fc.undo && fc.undo.card === c.id ? "按錯了：在卡片上方按「復原」。" : ""}`;
+  if (c && c["這一版沒處理到"]) return "這張是上一版確認的，這一版沒改到這裡，不用再判斷。";
+  if (c && c["狀態"] === FC_ST.EDITED) return `這張改過了，要回第 4 步按「更新成品」做出新的一版，才能看、才能確認。${fc.undo && fc.undo.card === c.id ? "按錯了：在卡片上方按「復原」。" : (fcItemOf(c) || {})["併回"] ? "切錯了：在卡片上方併回去。" : "按錯了：在卡片上方按「退回上一步」。"}`;
   return "這張還沒做進成品，回第 4 步按「更新成品」做出新的一版後才能看。";
 }
 function fcCanJudge(c) {
@@ -545,7 +553,7 @@ async function renderFinal() {
             <input id="fc-goto" class="rv-goto" placeholder="跳到 43:15" aria-label="跳到成品時間（例如 43:15，按 Enter）">
             <select id="fc-rate" aria-label="播放速度"><option value="1">1 倍速</option><option value="1.25">1.25 倍速</option><option value="1.5">1.5 倍速</option><option value="2">2 倍速</option></select></div>
           <div class="rv-tl fc-tl" id="fc-tl" title="點一下或拖拉，跳到那個時間"></div>
-          <div class="rv-legend"><span><i class="sw fc-todo"></i>還沒看</span><span><i class="sw fc-ok"></i>通過</span><span><i class="sw fc-back"></i>要重做</span></div>
+          <div class="rv-legend"><span><i class="sw fc-todo"></i>還沒看</span><span><i class="sw fc-ok"></i>已確認</span><span><i class="sw fc-back"></i>要重做</span></div>
           <div class="fc-actbar" id="fc-actbar"></div>
           <div class="rv-io" id="fc-io"></div>
         </div>
@@ -829,6 +837,7 @@ function fcStateBoxHtml(c) {
   const why = back || (c["狀態"] === FC_ST.EDITED && c["退回原因"]);
   const latest = fcLatestRedoLine(c);
   return `<span class="fc-tag fc-tag-${lab.cls}"${c["這一版沒處理到"] ? ` title="${esc(lab.small.join("；"))}"` : ""}>${esc(lab.text)}</span>${lab.small.map((x) => ` <span class="rv-meta">${esc(x)}</span>`).join("")}
+    ${c["狀態"] === FC_ST.EDITED || back ? `<p class="rv-warnline fc-product">到第 4 步按「更新成品」，成品才會變。</p>` : ""}
     ${why ? `<p class="rv-warnline fc-why">${esc(fcWhyLine(c))}</p>` : ""}${shared ? `<p class="rv-warnline fc-shared">${esc(shared)}</p>` : ""}${latest ? `<p class="rv-meta fc-latest-redo">${esc(latest)}</p>` : ""}`;
 }
 
@@ -919,7 +928,6 @@ function fcRenderRight() {
   const canJudge = fcCanJudge(c);
   const canFix = fcCanFix(c, fcOld());   // 10-15 宇軒驗證回饋六：所有卡都能按（10-15 總檢查修正（1015-7）：刪掉／併入的卡除外）
   const abPrev = fcCardAbPlan(c, "上一版");
-  const back = fcCanUndo(c, fcOld());   // 10-15 總檢查修正（1015-7）：等重做那條路的卡也有「取消要重做」
   const abNow = fcCardAbPlan(c, "現在"), abOrig = fcCardAbPlan(c, "原本");
   const open = fc.fix.open && canFix;
   // 選了「念錯字」「其他」：下面列出第 3 步卡片的字（可以改），上面那兩行就不重複列
@@ -930,7 +938,7 @@ function fcRenderRight() {
       <div class="fc-nav"><button class="ghost small" id="fc-prev" aria-label="上一張">〈 上一張</button>
         <span class="rv-count" id="fc-count">${fcCountText(c)}</span><button class="ghost small" id="fc-next" aria-label="下一張">下一張 〉</button></div>
       <header>${fcChip(c, it)}${when ? `<span class="rv-when">${esc(when)}</span>` : ""}${outWhen ? `<span class="rv-meta fc-outwhen">${esc(outWhen)}</span>` : ""}${c["編號"] ? `<span class="idtag" title="跟 AI 助手溝通用的編號">#${esc(String(c["編號"]))}</span>` : ""}</header>
-      ${fcUndoHtml(c)}
+      ${fcUndoHtml(c)}${fcUnsplitHtml(c)}
       <div class="rv-statebox" id="fc-statebox">${fcStateBoxHtml(c)}</div>
       ${bodyShown ? "" : fcCardTextHtml(c, it)}
       <div class="rv-row fc-ab">
@@ -939,20 +947,26 @@ function fcRenderRight() {
         <button class="ghost small" data-ab="上一版">上一版 ▶</button>` : ""}
         ${cvPadHtml("fc-pad")}</div>
       <div class="rv-actions">
-        <button class="${passed ? "primary on" : "primary"}" id="fc-pass" data-tip="已通過的再按一次會取消" aria-pressed="${passed}" ${canJudge ? "" : "disabled"}>${passed ? "✓ 已通過（再按取消）" : "通過"}<kbd>Enter</kbd></button>${canJudge ? "" : helpTip(fcPassOffText(c), "為什麼不能按通過")}
-        <button class="ghost${open ? " on" : ""}" id="fc-fix" aria-expanded="${open}" ${canFix ? "" : `disabled title="${esc(fcFixOff(c, fcOld()))}"`}>要修改<kbd>E</kbd></button>${back ? `
-        <button class="ghost small" id="fc-back-undo">取消要重做</button>` : ""}
+        <button class="${passed ? "primary on" : "primary"}" id="fc-pass" data-tip="已確認的再按一次會取消" aria-pressed="${passed}" ${canJudge ? "" : "disabled"}>${passed ? "✓ 已確認" : "確認"}<kbd>Enter</kbd></button>${canJudge ? "" : helpTip(fcPassOffText(c), "為什麼不能按確認")}
+        <button class="ghost${open ? " on" : ""}" id="fc-fix" aria-expanded="${open}" ${canFix ? "" : `disabled title="${esc(fcFixOff(c, fcOld()))}"`}>要修改<kbd>E</kbd></button>
       </div>
+      ${it ? cvNowHtml(it) : ""}
       ${open ? `<div class="rv-more fc-fixbox" id="fc-fixbox">${fcFixHtml(c, it)}</div>` : ""}
     </article>`;
   box.querySelectorAll("[data-ab]").forEach((b) => b.addEventListener("click", () => fcPlayAB(c, b.dataset.ab)));
   cvBindPad("fc-pad");   // 10-15 1015-5：這張卡唯一的一顆；「要修改」裡的「聽這一段」也照它
   document.getElementById("fc-pass").addEventListener("click", () => fcDecide(c, c["狀態"] === FC_ST.OK ? null : FC_ST.OK));
   document.getElementById("fc-fix").addEventListener("click", () => fcToggleFix());
+  if (it) cvBindUndo(it);
   const undoBtn = document.getElementById("fc-undo");
   if (undoBtn) undoBtn.addEventListener("click", fcUndo);
   const undo = document.getElementById("fc-back-undo");   // 10-15 要修改合併（1015-4）：要重做的卡的「取消要重做」放外面
-  if (undo) undo.addEventListener("click", () => fcDecide(c, null, [], "", true));   // 10-15 修正：明說是取消要重做（後端沒有要重做就擋，不會變成取消通過）
+  if (undo) undo.addEventListener("click", async () => {   // 10-15 修正：明說是取消要重做（後端沒有要重做就擋，不會變成取消通過）
+    if (undo.disabled) return;
+    undo.disabled = true;   // 連按第二下會跳錯誤視窗
+    await fcDecide(c, null, [], "", true);
+    undo.disabled = false;
+  });
   document.getElementById("fc-prev").addEventListener("click", () => fcStep(-1));
   document.getElementById("fc-next").addEventListener("click", () => fcStep(1));
   if (open) fcFixBind(c, it);
@@ -1086,8 +1100,8 @@ const FC_T_AFTER_SPLIT = "切開後，到老師講的那一段按「整段改成
 const FC_T_LEAD = {
   "名字": ["這張本來就是老師的聲音", "<ul><li>重念的 AI 聲音不像老師 → 改選「聲音不像、不自然」</li><li>範圍切到別人的話或多切了 → 用下面的重念範圍調整</li><li>其實是學員在講 → 用「改時間」或改選「其他」</li></ul>"],
   "重疊": ["老師的話被處理掉了？", "重疊是老師和學員同時講話。聽到老師的話不見或被學員蓋過：在下面改做法（例如「生成老師聲音」），或用「改時間」調整範圍。"],
-  "刪除段落": ["剪到老師的話？", "用「改時間」把範圍縮小，或在下面按「還原（不剪）」。"],
-  "局部消音": ["消掉老師的話？", "用「改時間」把範圍縮小，或在下面按「還原（不消音）」。"],
+  "刪除段落": ["剪到老師的話？", "用「改時間」把範圍縮小，或在下面按「這段不要改」。"],
+  "局部消音": ["消掉老師的話？", "用「改時間」把範圍縮小，或在下面按「這段不要改」。"],
 };
 // 重疊卡落在學員段落裡：問題其實在那一段學員段落（第 3 步「跳到那一筆」同一套找法）
 function fcTeacherHost(it) {
@@ -1254,7 +1268,7 @@ async function fcDecide(c, result, picks = [], extra = "", cancelRedo = false) {
   // 只有這張卡不在了（整片退回的待釐清卡通過＝拿掉）才換到第一張
   if (!res["卡片"]) fc.cur = fcFirstId();   // 10-15 總檢查修正（1015-7）：上面清單第一張
   // 11-29 #315：停在「已通過」時取消通過 → 清單跟著目前這張切過去，才標得出黃底
-  if (result === null && fc.sf === "已通過") fc.sf = fcStatusOf(fcCard(fc.cur) || {});
+  if (result === null && fc.sf === "已確認") fc.sf = fcStatusOf(fcCard(fc.cur) || {});
   fcRenderTop(); fcRenderRight(); fcRenderTimeline(); fcRenderLower();
 }
 
@@ -1433,10 +1447,10 @@ function fcRowHtml(c) {
 
 // 1025-3 #294：篩選列改成「還沒看 N｜要重做 N｜已通過 N｜需留意 N」（需留意＝⚠️ 需留意＋第 3 步選定不修改，兩塊疊在一起、
 // 列表裡各自標得出來）；原本依類型的分頁收進右邊「依類型」小下拉（功能不變：照類型篩）。
-const FC_SF = ["還沒看", "要重做", "已通過", "需留意"];
+const FC_SF = ["還沒看", "要重做", "已確認", "需留意"];
 // （純函式）一張卡屬於哪一格：已通過的＝已通過；要重做（退回、已改等重做、舊版畫面上最新版要重做）＝要重做；其他＝還沒看
 function fcStatusOf(c) {
-  if (fcIsPassed(c)) return "已通過";
+  if (fcIsPassed(c)) return "已確認";
   // 跟後端 卡片統計.要重做（needs.redo_cards）一樣：退回、已改等重做、還沒生成都算要重做（第 4 步「更新成品」會做）；範圍外的卡不算
   if (!c["這一版沒處理到"] && FC_REDO.includes(c["狀態"]) || c["最新版要重做"]) return "要重做";
   return "還沒看";
@@ -1444,7 +1458,7 @@ function fcStatusOf(c) {
 // （純函式）各格的卡：{還沒看: [], 要重做: [], 已通過: []}，各自照原片時間排
 function fcStatusGroups(cards) {
   const sp = fcSplitLists(cards);
-  return { "還沒看": sp.todo.filter((c) => fcStatusOf(c) === "還沒看"), "要重做": sp.todo.filter((c) => fcStatusOf(c) === "要重做"), "已通過": sp.passed };
+  return { "還沒看": sp.todo.filter((c) => fcStatusOf(c) === "還沒看"), "要重做": sp.todo.filter((c) => fcStatusOf(c) === "要重做"), "已確認": sp.passed };
 }
 // 第一次畫時停在哪一格：第一個有卡的（還沒看→要重做→已通過）
 function fcStatusAuto(groups) { return FC_SF.slice(0, 3).find((k) => groups[k].length) || "還沒看"; }
@@ -1470,7 +1484,7 @@ function fcRenderLower() {
   const att = fc.data["需留意"];
   const attN = att ? (att["列"] || []).length : 0;
   const keepN = (fc.data["不修改"] || []).length;
-  const count = { "還沒看": groups["還沒看"].length, "要重做": groups["要重做"].length, "已通過": groups["已通過"].length, "需留意": attN + keepN };
+  const count = { "還沒看": groups["還沒看"].length, "要重做": groups["要重做"].length, "已確認": groups["已確認"].length, "需留意": attN + keepN };
   const sf = fc.sf;
   const nav = `<nav class="rv-filters fc-tabs fc-sf" aria-label="狀態">${FC_SF.map((k) =>
     `<button class="${k === sf ? "on" : ""}" data-sf="${esc(k)}">${esc(k)} <span>${count[k]}</span></button>`).join("")}
@@ -1488,10 +1502,10 @@ function fcRenderLower() {
     const only = sf === "還沒看" && fcOnlyLook();
     const shown = only ? list.filter((c) => c["要人聽"]) : list;
     const empty = only ? "沒有要仔細聽的卡片（取消勾選就看得到全部）"
-      : sf === "還沒看" && (groups["要重做"].length || groups["已通過"].length) ? "這一頁都看完了"
+      : sf === "還沒看" && (groups["要重做"].length || groups["已確認"].length) ? "這一頁都看完了"
       : fcCards().length || fcCrossCards().length ? (t.cards.length ? "沒有這一格的卡片" : "這一頁沒有卡片") : "這一版沒有任何修改";
     body = `${lookN || only ? `<label class="nowrap fc-only"><input type="checkbox" id="fc-only" ${only ? "checked" : ""}> 只看要仔細聽的（${lookN} 張）</label>` : ""}
-      <ol class="rv-list${sf === "已通過" ? " fc-passed" : ""}" id="fc-list">${shown.map(fcRowHtml).join("") || `<li class="empty">${empty}</li>`}</ol>`;
+      <ol class="rv-list${sf === "已確認" ? " fc-passed" : ""}" id="fc-list">${shown.map(fcRowHtml).join("") || `<li class="empty">${empty}</li>`}</ol>`;
   }
   lower.innerHTML = `${nav}${body}`;
   lower.querySelectorAll(".fc-sf button").forEach((b) => b.addEventListener("click", () => fcSetStatusFilter(b.dataset.sf)));
@@ -1530,7 +1544,7 @@ function fcRenderActBar() {
 // 10-15 宇軒驗證回饋六：下面「已通過的」那一區（跨版本卡在上面清單）；沒有就是空字串
 function fcPassedHtml(passed) {
   if (!passed || !passed.length) return "";
-  return `<h3 class="fc-sub">已通過的</h3>
+  return `<h3 class="fc-sub">已確認的</h3>
     <ol class="rv-list fc-passed">${passed.map(fcRowHtml).join("")}</ol>`;
 }
 
@@ -1599,7 +1613,7 @@ function fcUnchangedRow(u, i) {
 // 傳進來 → 「flat.push is not a function」、整頁「載入失敗」。改名分開（tests/test_final_cards_web.py 檢查全域不重名）
 function fcKeepTabHtml(flat) {
   const uRows = Array.isArray(fc.data["不修改"]) ? fc.data["不修改"] : [];
-  return `<p class="rv-meta">第 3 步看過、決定照原聲留著的地方。不用按通過、不擋輸出；想確認就按「跳過去聽」（只播那一段），要改就「回第 3 步改」，改完要重新組裝。</p>
+  return `<p class="rv-meta">第 3 步看過、決定照原聲留著的地方。不用按確認、不擋輸出；想確認就按「跳過去聽」（只播那一段），要改就「回第 3 步改」，改完要重新組裝。</p>
     <p class="rv-warnline">這一頁會顯示學員本名，截圖或分享螢幕時請注意。</p>
     <div class="fc-ugroups" id="fc-ulist">${fcGroupUnchanged(uRows, fc.data["不修改類型"]).map((k) => {
       const lis = k.rows.map((u) => { flat.push(u); return fcUnchangedRow(u, flat.length - 1); }).join("");
