@@ -171,7 +171,7 @@ class Closed(Exception):
 
 CLOSED_MSG = "這支影片已結案，這裡只能看紀錄。"
 # 已結案時照樣放行的 POST（不寫這個工作區）：結案框（再存一份紀錄）、切換／開始別的專案、設定包、複製工作、給新影片的選檔
-CLOSED_POST_OK = ("/api/close/", "/api/projects/", "/api/handoff/import/", "/api/handoff/clean-episode",
+CLOSED_POST_OK = ("/api/close/", "/api/projects/", "/api/handoff/import/", "/api/batch/",   # 全部專案打包、刪掉這集：不寫目前這個工作區
                   "/api/shrink-tool/")   # #290：放到桌面不碰工作區
 CLOSED_POST_OK_EXACT = ("/api/profile/import", "/api/copy/cancel", "/api/pick/forget")
 # 已結案時擋的 GET（會在工作區裡切試聽檔、寫匯出檔）
@@ -186,7 +186,8 @@ def wd_no_writes():
 
 def _handoff_running(server) -> bool:
     """33 號設計：交接打包或匯入交接包正在做（測試用的假伺服器沒有這兩欄＝沒在做）。"""
-    return any(j is not None and j.running for j in (getattr(server, "handoff_job", None), getattr(server, "import_job", None)))
+    return any(j is not None and j.running for j in (getattr(server, "handoff_job", None), getattr(server, "import_job", None),
+                                                     getattr(server, "batch_job", None)))
 
 
 def _server_closed(server) -> bool:
@@ -361,6 +362,15 @@ def browse(path_text: str | None) -> dict:
             "資料夾": dirs, "影片": videos}
 
 
+def _unique_dirs(dirs: list[Path]) -> list[Path]:
+    """（去重、保留順序；Mac 路徑不分大小寫用 same_path 比）"""
+    out: list[Path] = []
+    for d in dirs:
+        if not any(same_path(d, x) for x in out):
+            out.append(d)
+    return out
+
+
 def project_dir_for(video: Path) -> Path:
     """影片對應的專案資料夾：建在影片旁邊，`<影片檔名（不含副檔名）>_剪輯工作區/`（09-27 宇軒）。"""
     video = Path(video)
@@ -394,16 +404,30 @@ def _project_row(d: Path, current: Path | None) -> dict:
         "舊位置": d.parent == workroot(),
         "修改時間": datetime.fromtimestamp(d.stat().st_mtime).strftime("%m-%d %H:%M"),
         "已結案": _closed_info(d),   # 1015-8 第 3 段（§5.3）：總覽放到最下面「已結案」那一組
-        "交接": _handoff_info(d),    # 33 號設計 #260：已交出去（第 5 步交接打包）＋清掉這集要空出多少
+        "交接": _handoff_info(d),    # 1202-1：已交出去、已移出（打包檔在哪）、分析沒做完可以「刪掉這集」
     }
 
 
 def _handoff_info(d: Path) -> dict | None:
+    """總覽那一列的打包狀態（只讀）：{已交出去: 時間|None, 已移出: {時間, 位置顯示, 檔名, 標籤}|None, 可刪: bool, 刪掉大小}；都沒有回 None。
+    「已移出」跟「已交出去」可以一起有（單集交給夥伴：先打包清掉、再標已交出去）；畫面上已交出去優先。"""
     from bookclub import handoff
 
     try:
-        return handoff.episode_clean_info(d)
-    except Exception:  # noqa: BLE001 — 讀不到當沒交出去（不擋總覽）
+        sent, mv = handoff.handed_over(d), handoff.moved_out(d)
+        can = False
+        size = 0
+        if not sent and not mv:
+            try:
+                handoff.unfinished_check(d)
+                can, size = True, handoff.unfinished_size(d)
+            except handoff.HandoffError:
+                pass
+        if not (sent or mv or can):
+            return None
+        return {"已交出去": sent, "已移出": ({k: mv.get(k) for k in ("時間", "位置顯示", "檔名")} if mv else None),
+                "標籤": handoff.moved_label(), "可刪": can, "刪掉大小": size}
+    except Exception:  # noqa: BLE001 — 讀不到當沒有（不擋總覽）
         return None
 
 
@@ -416,12 +440,19 @@ def _closed_info(d: Path) -> dict | None:
         return None
 
 
-def list_projects(current: Path | None = None) -> dict:
-    """`GET /api/projects`：專案清單上的專案（影片旁邊的工作資料夾）＋舊位置 `工作區/` 底下的資料夾。"""
+def project_dirs() -> list[Path]:
+    """專案清單上的專案（影片旁邊的工作資料夾）＋舊位置 `工作區/` 底下的資料夾（沒去重）。"""
     dirs = [d for d in registered_projects() if d.is_dir()]
     root = workroot()
     if root.is_dir():
         dirs += [x for x in root.iterdir() if x.is_dir() and not x.name.startswith(".")]
+    return dirs
+
+
+def list_projects(current: Path | None = None) -> dict:
+    """`GET /api/projects`：專案清單上的專案（影片旁邊的工作資料夾）＋舊位置 `工作區/` 底下的資料夾。"""
+    dirs = project_dirs()
+    root = workroot()
     seen, rows = set(), []
     for d in sorted(dirs, key=lambda x: x.stat().st_mtime, reverse=True):
         if str(d) in seen:
@@ -1027,6 +1058,7 @@ class BookclubServer(ThreadingHTTPServer):
         self.close_job = None                      # 1015-8：結案打包（closing.PackJob；同時只有一個，佔 pick_lock）
         self.handoff_job = None                    # 33 號設計 #257：交接打包（handoff.PackJob；同時只有一個，佔 pick_lock）
         self.import_job = None                     # 33 號設計 #258：匯入交接包（handoff.ImportJob）
+        self.batch_job = None                      # 1202-1 #327：全部專案打包（handoff.BatchJob；跟交接打包、匯入共用「一次只跑一個」）
         self.handoff_zip: dict | None = None       # 匯入第 ① 格選好的交接包 {路徑, 檔名, 摘要}
         self.final_exporting = 0                   # 第 5 步「輸出成品」正在複製最終成品的個數（跟結案打包互擋，佔 pick_lock；
         #                                            第 2 段審查建議 (a)：計數器，同時兩個時第一個做完不會清成 0）
@@ -1524,7 +1556,7 @@ class BookclubServer(ThreadingHTTPServer):
     # ---------- 接力交接（33 號設計，#257–#260） ----------
 
     def handoff_running(self) -> bool:
-        return any(j is not None and j.running for j in (self.handoff_job, self.import_job))
+        return any(j is not None and j.running for j in (self.handoff_job, self.import_job, self.batch_job))
 
     def _handoff_busy(self, what: str = "交接打包") -> str | None:
         """不能開始交接打包／匯入的原因；沒有＝None。要在 pick_lock 外面呼叫（會拿 run_lock）。"""
@@ -1539,6 +1571,8 @@ class BookclubServer(ThreadingHTTPServer):
                 return f"成品正在輸出，等它做完再{what}。"
             if self.close_job is not None and self.close_job.running:
                 return f"結案打包正在做，等它做完再{what}。"
+            if self.batch_job is not None and self.batch_job.running:
+                return "全部專案打包還沒做完。"
             if self.handoff_running():
                 return "上一個交接打包或匯入還沒做完。"
         return None
@@ -1561,6 +1595,9 @@ class BookclubServer(ThreadingHTTPServer):
                 handoff.STAGE3: why or (None if (cur / "校對" / "段落.json").is_file() else "第 1 步影片分析還沒做完。"),
                 handoff.STAGE5: why or (None if handoff.current_products(cur) else "還沒有成品：先到第 4 步組裝一次。")}
             out["已交出去"] = handoff.handed_over(cur)
+            mv = handoff.moved_out(cur)
+            out["已移出"] = {k: mv.get(k) for k in ("時間", "位置顯示", "檔名")} if mv else None
+            out["標籤"] = handoff.moved_label()
             e = handoff.last_export(cur)
             out["最近一次"] = {k: e.get(k) for k in ("時間", "哪一段", "檔名", "位置顯示")} if e else None
         with self.pick_lock:
@@ -1606,7 +1643,9 @@ class BookclubServer(ThreadingHTTPServer):
             raise (Unexpected if isinstance(e, handoff.HandoffProblem) else ValueError)(str(e)) from None
         kind = fileio.platform_kind()
         disp = closing.windows_display(locp) if kind == "wsl" else str(locp)
-        job = handoff.PackJob(self.workdir, locp, stage, display=disp)
+        # 1202-1 #329：第 3、5 步交接打包＝核對過直接清（`move_out`），標「已交出去」；打包前的確認視窗已經講過會清掉
+        job = handoff.PackJob(self.workdir, locp, stage, display=disp, clean=True, hand_over=True, busy=self._clean_busy)
+        job.on_done = self._after_move_out
         with self.pick_lock:
             if self.handoff_running() or (self.close_job is not None and self.close_job.running) or self.final_exporting:
                 raise ValueError("上一個存檔的工作還沒做完")
@@ -1624,43 +1663,149 @@ class BookclubServer(ThreadingHTTPServer):
         job.cancel()
         return {"ok": True}
 
-    def handoff_clean_plan(self) -> dict:
-        """`GET /api/handoff/clean-plan`：第 3 步交接打包之後可以清的（只寫總大小與清單指紋）。"""
+    def _after_move_out(self, _job=None) -> None:
+        """打包後清掉：目前這一集已經移出（影片、暫存清掉了）就把它從「目前專案」拿掉，回到總覽；專案還留在清單上（顯示「已移出」）。"""
         from bookclub import handoff
 
-        plan = handoff.copy_clean_plan(self.workdir)
-        return {"合計": plan["合計"], "清單指紋": plan["清單指紋"], "含原片複本": plan["含原片複本"],
-                "檔數": len(plan["檔案"]), "有交接包": handoff.last_export(self.workdir) is not None}
+        cur = self._workdir
+        if cur is not None and handoff.moved_out(cur):
+            with self.run_lock:
+                self._workdir, self.video = None, None
+            try:
+                remember_current(None)
+            except (OSError, ValueError) as e:
+                print(f"⚠️ [網頁伺服器] 目前專案沒有清掉：{e}")
 
-    def handoff_clean_copy(self, body: dict) -> dict:
-        """`POST /api/handoff/clean-copy` {清單指紋}：「清掉（建議）」。"""
+    # ---------- 全部專案打包、刪掉這集（1202-1，#327、#330） ----------
+
+    def batch_summary(self) -> dict:
+        """`GET /api/batch/summary`：總覽小卡——共幾集、這台大約佔多少（預估）。只讀。"""
         from bookclub import handoff
 
-        why = self._handoff_busy("清")
+        return handoff.batch_summary(_unique_dirs(project_dirs()))
+
+    def batch_plan(self) -> dict:
+        """`GET /api/batch/plan`：按「全部專案打包…」之後的清單：每一集怎麼處理（有成品／只有紀錄／跳過的原因）與預估大小。只讀。"""
+        from bookclub import handoff
+
+        eps = handoff.batch_plan(_unique_dirs(project_dirs()))
+        return {"集": eps, "餘裕位元組": handoff.PACK_MARGIN_BYTES, "忙碌": self._handoff_busy("打包")}
+
+    def batch_state(self) -> dict:
+        job = self.batch_job
+        return {"工作": job.to_dict() if job is not None else None}
+
+    def batch_pick_folder(self) -> dict:
+        """`POST /api/batch/pick-folder`：叫系統的選資料夾視窗（說明文字照畫面預覽第 3 張）。取消 → {取消}；叫不起來 → {退回網頁, 說明}。"""
+        from bookclub import closing, fileio
+
+        try:
+            p = fileio.pick_folder("選擇要存放「全部專案打包」的位置（例如 D 槽、下載）")
+        except fileio.PickUnavailable as e:
+            return {"退回網頁": True, "說明": str(e)}
+        if p is None:
+            return {"取消": True}
+        kind = fileio.platform_kind()
+        return {"路徑": str(p), "位置顯示": closing.windows_display(p) if kind == "wsl" else str(p)}
+
+    def batch_start(self, body: dict) -> dict:
+        """`POST /api/batch/start` {路徑: 存放位置, 集: [工作資料夾路徑], 重試?}：先檢查（位置、空間）；空間不夠回 {空間不夠: {…}}（什麼都不動）；
+        通過就開背景工作。`重試`＝「再試一次」：同一個打包資料夾、結果接著累加。"""
+        from bookclub import closing, fileio, handoff
+
+        why = self._handoff_busy("打包")
         if why:
             raise ValueError(why)
-        try:
-            return {"ok": True, **handoff.clean_copy(self.workdir, str(body.get("清單指紋") or ""),
-                                                     busy=self._clean_busy)}
-        except handoff.HandoffError as e:
-            raise (Unexpected if isinstance(e, handoff.HandoffProblem) else ValueError)(str(e)) from None
+        retry = bool(body.get("重試"))
+        prev = self.batch_job if retry else None
+        if retry and (prev is None or prev.running or prev.folder is None or not prev.folder.is_dir()):
+            raise ValueError("找不到剛才的打包資料夾（D 槽沒插？），請從頭再按一次「全部專案打包…」。")
+        paths = [Path(str(x)) for x in (body.get("集") or [])]
+        if not paths:
+            raise ValueError("請至少勾一集。")
+        known = {str(d): d for d in _unique_dirs(project_dirs())}
+        chosen = []
+        for p in paths:
+            d = known.get(str(p))
+            if d is None:
+                raise SecurityError(f"不是專案清單上的專案：{p}")
+            chosen.append(d)
+        kind = fileio.platform_kind()
+        if prev is not None:
+            loc, disp = prev.folder.parent, prev.display
+            plans = handoff.batch_plan(chosen)
+        else:
+            raw = str(body.get("路徑") or "").strip()
+            if not raw or not Path(raw).expanduser().is_absolute():
+                raise ValueError("請選一個資料夾（要完整的路徑）。")
+            loc = Path(raw).expanduser()
+            if not loc.is_dir():
+                raise ValueError(f"找不到這個資料夾：{raw}，換個位置再試。")
+            loc = loc.resolve()
+            for d in chosen:   # 不能存在要打包的工作資料夾裡
+                rw = Path(d).resolve()
+                if loc == rw or rw in loc.parents:
+                    raise ValueError("不能存在要打包的工作資料夾裡，請選別的地方（例如 D 槽、下載）。")
+            disp = closing.windows_display(loc) if kind == "wsl" else str(loc)
+            plans = handoff.batch_plan(chosen)
+        todo = [e for e in plans if e["打包"]]
+        if not todo:
+            raise ValueError("勾的這幾集現在都不能打包。")
+        need = handoff.batch_need_bytes([int(e.get("大小") or 0) for e in todo])
+        free = handoff.free_bytes(loc)
+        if free < need:
+            return {"ok": False, "空間不夠": {"位置顯示": disp, "剩下位元組": free, "需要位元組": need, "差位元組": need - free}}
+        skipped = [{"路徑": e["路徑"], "名稱": e["名稱"], "原因": e["原因"], "可刪": e["略過碼"] == "未分析完"}
+                   for e in plans if not e["打包"] and e["略過碼"] in ("未分析完", "已交出去")]
+        job = handoff.BatchJob(loc, [Path(e["路徑"]) for e in todo], display=disp, busy=self._clean_busy, skipped=skipped,
+                               prev=prev)
+        job.warning = closing.ubuntu_inside_warning(kind, loc)
+        job.on_done = self._after_move_out
+        with self.pick_lock:
+            if self.handoff_running() or (self.close_job is not None and self.close_job.running) or self.final_exporting:
+                raise ValueError("上一個存檔的工作還沒做完")
+            self.batch_job = job
+            if self.exec_running() or self.run_status_running():
+                self.batch_job = None
+                raise ValueError("第 4 步或影片分析剛開始跑，跑完才能打包。")
+        job.start()
+        return {"ok": True, "工作": job.to_dict()}
 
-    def handoff_clean_episode(self, body: dict) -> dict:
-        """`POST /api/handoff/clean-episode` {路徑}：總覽「清掉這集」（已交出去的才行）。"""
+    def batch_cancel(self) -> dict:
+        job = self.batch_job
+        if job is None or not job.running:
+            raise ValueError("現在沒有在全部專案打包")
+        job.cancel()
+        return {"ok": True}
+
+    def batch_reveal(self) -> dict:
+        """`POST /api/batch/reveal`：打開這次的打包資料夾（路徑是伺服器自己記的，不收網頁的路徑）。"""
+        from bookclub import fileio
+
+        job = self.batch_job
+        if job is None or job.folder is None or not job.folder.is_dir():
+            raise ValueError("找不到打包資料夾（D 槽沒插？）。")
+        try:
+            return {"ok": True, "說明": fileio.reveal(job.folder)}
+        except RuntimeError as e:
+            raise ValueError(str(e)) from None
+
+    def batch_delete_unfinished(self, body: dict) -> dict:
+        """`POST /api/batch/delete-unfinished` {路徑}：「刪掉這集」（分析沒做完的才行；只刪那一集）。"""
         from bookclub import handoff
 
         d = Path(str(body.get("路徑") or ""))
         if not d.is_dir() or not known_project(d):
             raise SecurityError(f"不是專案清單上的專案：{d}")
         is_cur = self._workdir is not None and same_path(self._workdir, d)
-        why = self._handoff_busy("清")
+        why = self._handoff_busy("刪")
         if why:
             raise ValueError(why)
         with self.pick_lock:
             if any(getattr(j, "running", False) for j in self.copy_jobs.values()):
-                raise ValueError("正在複製檔案，複製完才能清。")
+                raise ValueError("正在複製檔案，複製完才能刪。")
         try:
-            r = handoff.clean_episode(d)
+            r = handoff.delete_unfinished(d, busy=self._clean_busy)
         except handoff.HandoffError as e:
             raise (Unexpected if isinstance(e, handoff.HandoffProblem) else ValueError)(str(e)) from None
         try:
@@ -1670,6 +1815,9 @@ class BookclubServer(ThreadingHTTPServer):
         if is_cur:
             with self.run_lock:
                 self._workdir, self.video = None, None
+        job = self.batch_job
+        if job is not None:
+            job.skipped = [x for x in job.skipped if str(x["路徑"]) != str(d)]
         return {"ok": True, **r}
 
     def handoff_import_zip(self, body: dict) -> dict:
@@ -2245,8 +2393,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, finalcheck.goto_output_time(server.workdir, float(query["src"][0])))
         elif path == "/api/handoff/state":   # 33 號設計：交接打包、匯入交接包（只讀）
             self._send_json(200, server.handoff_state())
-        elif path == "/api/handoff/clean-plan":
-            self._send_json(200, server.handoff_clean_plan())
+        elif path == "/api/batch/summary":   # 1202-1：總覽小卡
+            self._send_json(200, server.batch_summary())
+        elif path == "/api/batch/plan":
+            self._send_json(200, server.batch_plan())
+        elif path == "/api/batch/state":
+            self._send_json(200, server.batch_state())
         elif path == "/api/close/state":   # 1015-8：第 5 步「結案打包」框（只讀）
             self._send_json(200, server.close_state())
         elif path == "/api/close/locations":   # 第 2 段審查必修 3：位置選項另外問（WSL 會叫 PowerShell）
@@ -2432,12 +2584,20 @@ class Handler(BaseHTTPRequestHandler):
             except shrinktool.ShrinkToolError as e:
                 raise Unexpected(str(e)) from None
             return
+        if path.startswith("/api/batch/"):   # 1202-1 #327、#330：全部專案打包、刪掉這集
+            routes = {"/api/batch/pick-folder": lambda: server.batch_pick_folder(),
+                      "/api/batch/start": lambda: server.batch_start(body),
+                      "/api/batch/cancel": lambda: server.batch_cancel(),
+                      "/api/batch/reveal": lambda: server.batch_reveal(),
+                      "/api/batch/delete-unfinished": lambda: server.batch_delete_unfinished(body)}
+            if path not in routes:
+                raise FileNotFoundError(f"沒有這個功能：{path}")
+            self._send_json(200, routes[path]())
+            return
         if path.startswith("/api/handoff/"):   # 33 號設計 #257–#260：接力交接
             routes = {"/api/handoff/pick-folder": lambda: server.handoff_pick_folder(),
                       "/api/handoff/pack": lambda: server.handoff_pack(body),
                       "/api/handoff/cancel": lambda: server.handoff_cancel(),
-                      "/api/handoff/clean-copy": lambda: server.handoff_clean_copy(body),
-                      "/api/handoff/clean-episode": lambda: server.handoff_clean_episode(body),
                       "/api/handoff/import/zip": lambda: server.handoff_import_zip(body),
                       "/api/handoff/import/video": lambda: server.handoff_import_video(body),
                       "/api/handoff/import/start": lambda: server.handoff_import_start(body),
@@ -2449,6 +2609,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/final/to_windows":
             self._send_json(200, server.final_to_windows(confirm=bool(body.get("confirm"))))
             return
+        if path in ("/api/projects/switch", "/api/projects/start") and server.batch_job is not None and server.batch_job.running:
+            raise ValueError("全部專案打包還在做，等它做完再切換或開始新的一集。")
         if path == "/api/projects/switch":
             d = Path(str(body["路徑"])) if body.get("路徑") else safe_join(workroot(), str(body["名稱"]))
             if not d.is_dir() or not known_project(d):

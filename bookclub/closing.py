@@ -1411,7 +1411,7 @@ def _video_copy_row(w: Path, kind: str, data: Path | None) -> dict | None:
             return None
         me, target = w.resolve(), v.resolve()
         for d in project_dirs(Path(data)):   # 專案清單.json 壞掉（ValueError）：下面接住，讀不到就不列影片副本
-            if d.resolve() == me or closed(d):
+            if d.resolve() == me or closed(d) or _moved_out(d):
                 continue
             other = _analysis_video(d)
             if other is not None and other.exists() and other.resolve() == target:
@@ -1421,6 +1421,16 @@ def _video_copy_row(w: Path, kind: str, data: Path | None) -> dict | None:
         return None
     return {"相對路徑": f"{OUTSIDE_DIR}/{v.name}", "大小": size, "分類": CAT_COPY, "說明": CAT_NOTES[CAT_COPY],
             "路徑": str(v)}
+
+
+def _moved_out(d: Path) -> bool:
+    """1202-1：這個專案已經「移出」（打包後影片與暫存清掉了、不再用原片複本）。"""
+    try:
+        from bookclub import handoff
+
+        return handoff.moved_out(d) is not None
+    except (OSError, ValueError):
+        return False
 
 
 FP_SKIP = ("web快取/",)   # 審查必修 C：播放用的快取（老師邊存邊聽卡片就會多），不算進指紋
