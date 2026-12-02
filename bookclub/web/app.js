@@ -1398,12 +1398,13 @@ async function renderOverview() {
   const others = list.filter((p) => !(hasProject && p === curRow));
   const rowHtml = (p) => {
     const c = p["已結案"];
+    const only = !c && typeof hoRowOnlyRecords === "function" && hoRowOnlyRecords(p);   // 1202-1：已移出，只剩紀錄
     return `<tr title="${esc(p["路徑"])}">
       <td><b>${esc(p["顯示名稱"] || p["名稱"])}</b> <span class="badge ${p["標示"] === "測試" ? "" : "done"}">${esc(p["標示"] || "")}</span>${c ? ` <span class="badge">已結案</span>` : ""}${!c && typeof hoRowHtml === "function" ? hoRowHtml(p) : ""}
-        ${c ? `<div class="muted">${esc([c["日期"], c["位置顯示"] ? `存到 ${c["位置顯示"]}` : ""].filter(Boolean).join(" "))}</div>` : ""}</td>
-      <td>${c ? "已結案，只能看紀錄" : `${p["分析完成"] ? "分析完成" : "還沒分析完"}${p["有覆核"] ? "、覆核中" : ""}`}</td>
+        ${c ? `<div class="muted">${esc([c["日期"], c["位置顯示"] ? `存到 ${c["位置顯示"]}` : ""].filter(Boolean).join(" "))}</div>` : ""}${!c && typeof hoRowNoteHtml === "function" ? hoRowNoteHtml(p) : ""}</td>
+      <td>${c ? "已結案，只能看紀錄" : only ? "只剩紀錄" : `${p["分析完成"] ? "分析完成" : "還沒分析完"}${p["有覆核"] ? "、覆核中" : ""}`}</td>
       <td>${esc(p["修改時間"])}</td>
-      <td><button class="secondary pj-switch" data-path="${esc(p["路徑"])}">切換</button></td></tr>`;
+      <td>${only ? "" : `<button class="secondary pj-switch" data-path="${esc(p["路徑"])}">切換</button>`}</td></tr>`;
   };
   const og = pjGroups(others);   // 進行中的在上面，已結案的收在最下面一組
   const othersHtml = others.length ? `<details class="ov-others"><summary>${hasProject ? "其他專案" : "已有的專案"}（${others.length}）</summary>
@@ -1418,6 +1419,7 @@ async function renderOverview() {
       ${pickCardHtml()}
       ${typeof hoOverviewCardHtml === "function" ? hoOverviewCardHtml() : ""}
     </div>
+    ${typeof bpOverviewCardHtml === "function" ? bpOverviewCardHtml() : ""}
     ${othersHtml}`;
   const go = document.getElementById("ovGo");
   if (go) go.addEventListener("click", () => { location.hash = `#step${go.dataset.step}`; });

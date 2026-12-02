@@ -415,8 +415,9 @@ def test_js_wiring():
     assert "filter((m) => !m.wslOnly || wsl)" in app
     assert 'title: "還不能放到桌面"' in app and 'e.data["意外"]) await uiErrorAlert' in app   # 被占用：一般提醒；意外：錯誤視窗
     assert "cleanedAlertOpts(title, message, await shrinkStatus())" in app            # 審查 #13：沿用載入時查到的
-    assert ho.count('cleanedAlert("清掉了"') == 2                  # 第 3 步交接後清掉、總覽清掉這集
-    assert 'uiAlert({ title: "清掉了"' not in ho
+    bp = (WEB / "batch.js").read_text(encoding="utf-8")
+    assert ho.count('cleanedAlert("交接包已存好"') == 1 and bp.count('cleanedAlert("刪掉了"') == 1   # 單集打包後清掉、刪掉這集
+    assert 'cleanedAlert("清掉了"' not in ho and 'uiAlert({ title: "清掉了"' not in ho
     # 第 5 步清完：Mac、Windows 都跳成功視窗（宇軒 10-25），提醒段落只有 WSL 才加（cleanedAlertOpts 管）
     i5 = fio.index("#290（宇軒 10-25）")
     seg = fio[i5:i5 + 500]

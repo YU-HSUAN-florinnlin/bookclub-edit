@@ -165,7 +165,7 @@ function uiOpen(kind, opts, finish) {
 
   document.body.appendChild(dlg);
   dlg.showModal();
-  const first = input || (o.danger && cancelBtn ? cancelBtn : okBtn);
+  const first = input || (o.focusCancel && cancelBtn ? cancelBtn : (o.danger && cancelBtn ? cancelBtn : okBtn));   // focusCancel：一般按鈕、但游標先停在取消（刪掉這集）
   first.focus();
 }
 

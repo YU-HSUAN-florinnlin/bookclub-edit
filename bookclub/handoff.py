@@ -749,7 +749,7 @@ class PackJob:
         kind = "成品影片" if cur.endswith((".mp4", ".mov", ".m4v", ".mkv")) else "生成聲音" if cur.endswith(".wav") else "紀錄"
         return {"用途": self.purpose, "哪一段": self.stage, "狀態": self.state, "第幾個": self.index, "共幾個": self.total,
                 "已存位元組": self.bytes_done, "共位元組": self.bytes_total, "檔種": kind,
-                "檔名": name, "錯誤": self.error, "代碼": self.code, "位置顯示": self.display, "大小": self.size,
+                "檔名": name, "錯誤": self.error, "代碼": self.code, "代碼說明": ERR_CODES.get(self.code or ""), "位置顯示": self.display, "大小": self.size,
                 "位置": closing.windows_display(self.dest.parent) if self.dest else None,
                 "說明": UPLOAD_LINE.format(name) if self.state == "已存好" and name else None, "意外": self.unexpected,
                 "已清掉": self.cleaned, "省下位元組": self.saved}
@@ -1928,7 +1928,8 @@ class BatchJob:
             if not ep["打包"]:   # 選好之後狀況變了（交出去了、分析重跑了⋯）：現場跳過，記原因
                 if ep["略過碼"] not in ("已移出", "已結案"):
                     self.skipped = [x for x in self.skipped if x["路徑"] != ep["路徑"]] + [
-                        {"路徑": ep["路徑"], "名稱": ep["名稱"], "原因": ep["原因"], "可刪": ep["略過碼"] == "未分析完"}]
+                        {"路徑": ep["路徑"], "名稱": ep["名稱"], "原因": ep["原因"], "可刪": ep["略過碼"] == "未分析完",
+                         "大小": unfinished_size(ep["路徑"], kind=self._kind, data=self._data) if ep["略過碼"] == "未分析完" else 0}]
                 continue
             self._pack_one(ep)
         self.state = "停止" if self._cancel.is_set() else "已完成"

@@ -1690,7 +1690,9 @@ class BookclubServer(ThreadingHTTPServer):
         from bookclub import handoff
 
         eps = handoff.batch_plan(_unique_dirs(project_dirs()))
-        return {"集": eps, "餘裕位元組": handoff.PACK_MARGIN_BYTES, "忙碌": self._handoff_busy("打包")}
+        from bookclub import fileio
+
+        return {"集": eps, "餘裕位元組": handoff.PACK_MARGIN_BYTES, "忙碌": self._handoff_busy("打包"), "系統": fileio.platform_kind()}
 
     def batch_state(self) -> dict:
         job = self.batch_job
@@ -1756,7 +1758,8 @@ class BookclubServer(ThreadingHTTPServer):
         free = handoff.free_bytes(loc)
         if free < need:
             return {"ok": False, "空間不夠": {"位置顯示": disp, "剩下位元組": free, "需要位元組": need, "差位元組": need - free}}
-        skipped = [{"路徑": e["路徑"], "名稱": e["名稱"], "原因": e["原因"], "可刪": e["略過碼"] == "未分析完"}
+        skipped = [{"路徑": e["路徑"], "名稱": e["名稱"], "原因": e["原因"], "可刪": e["略過碼"] == "未分析完",
+                    "大小": handoff.unfinished_size(e["路徑"]) if e["略過碼"] == "未分析完" else 0}
                    for e in handoff.batch_plan(list(known.values()), with_size=False)   # 沒打包的原因：整份清單（不只勾的）
                    if not e["打包"] and e["略過碼"] in ("未分析完", "已交出去")]
         job = handoff.BatchJob(loc, [Path(e["路徑"]) for e in todo], display=disp, busy=self._clean_busy, skipped=skipped,

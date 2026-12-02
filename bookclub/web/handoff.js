@@ -1,14 +1,15 @@
 "use strict";
-/* 33 號設計（#257–#260）接力交接：第 3 步、第 5 步的「交接打包…」「匯入交接包…」，總覽的「匯入交接包…」與「清掉這集」。
+/* 33 號設計（#257–#260）接力交接：第 3 步、第 5 步的「交接打包…」「匯入交接包…」，總覽的「匯入交接包…」。
+ * 1202-1（#329）：交接打包前先跳確認視窗，核對過直接清掉影片與暫存（已移出＋已交出去）；舊的「清掉（建議）」「清掉這集」拿掉。
  * 後端 /api/handoff/…（bookclub/server.py、handoff.py）。依賴 app.js 的 apiGet／apiPost／esc／render，fileio.js 的 clGB，ui.js 的 uiConfirm／uiAlert（成功訊息一律用彈出視窗，不用浮動通知；宇軒 10-23）。
  * 畫面一律寫「雲端空間」。 */
 
 const HO_HINT = {
-  "第3步": "看完卡片、要交給夥伴做第 4、5 步時，按「交接打包…」存成 zip，再自己放上雲端空間。夥伴交回來的包，在第 5 步或總覽按「匯入交接包…」。",
-  "第5步": "檢查、修改到接近完成，要交回老師時按「交接打包…」（不用先輸出成品）。收到對方的交接包，按「匯入交接包…」。",
+  "第3步": "看完卡片、要交給夥伴做第 4、5 步時，按「交接打包…」存成 zip，再自己放上雲端空間（打包好之後會清掉這台的影片與暫存）。夥伴交回來的包，在第 5 步或總覽按「匯入交接包…」。",
+  "第5步": "檢查、修改到接近完成，要交回老師時按「交接打包…」（不用先輸出成品；打包好之後會清掉這台的影片與暫存）。收到對方的交接包，按「匯入交接包…」。",
 };
 let hoPollTimer = null;
-let hoWatch = null;          // 這一頁按了哪一段的交接打包（做完要不要問清理）
+let hoWatch = null;          // 這一頁按了哪一段的交接打包（做完要跳「已存好」視窗）
 
 // 錯誤視窗改用 ui.js 共用的 uiErrorAlert
 function hoErrAlert(title, message, where) { return uiErrorAlert({ title, message, where }); }
@@ -25,6 +26,7 @@ function hoPackLine(job) {
   const s = job["狀態"];
   if (s === "等待" || s === "存檔中") return { running: true, text: `正在打包…（第 ${job["第幾個"]}／${job["共幾個"]} 個檔）`, kind: "" };
   if (s === "核對中") return { running: true, text: "正在核對…", kind: "" };
+  if (s === "清理中") return { running: true, text: "正在清掉影片與暫存…", kind: "" };
   if (s === "已存好") return { running: false, text: job["說明"] || "已存好。", kind: "done" };
   if (s === "停止") return { running: false, text: job["錯誤"] || "停下來了。", kind: "" };
   return { running: false, text: job["錯誤"] || "沒有存好", kind: "error" };
@@ -38,7 +40,7 @@ async function hoBoxInit(el, stage) {
   const job = d["打包"] && d["打包"]["哪一段"] === stage ? d["打包"] : null;
   const line = hoPackLine(job);
   const why = (d["可以打包"] || {})[stage];
-  const gone = stage === "第5步" && d["已交出去"] ? `<p class="muted">這一集已經交出去了（${esc(String(d["已交出去"]).slice(5, 10))}）。不用再改的話，可以到總覽按「清掉這集」。</p>` : "";
+  const gone = d["已交出去"] ? `<p class="muted">這一集已經交出去了（${esc(String(d["已交出去"]).slice(5, 10))}）。要再看，請到總覽按「匯入交接包」並選原片。</p>` : "";
   el.hidden = false;
   // 1025-3 #294：第 5 步的交接黃框收進右上「⋯」選單（finalcheck.js）——標題與說明拿掉，「交接打包…」「匯入交接包…」按鈕藏起來由選單轉按
   // （藏起來的按鈕仍在這裡，狀態、停止、訊息、手打路徑照舊）；說明與「現在不能打包」的原因改在選單項目下
@@ -51,7 +53,6 @@ async function hoBoxInit(el, stage) {
       ${line.running ? `<button class="secondary" id="ho-stop">停止</button>`
         : `<button class="secondary" id="ho-pack" ${why ? "disabled" : ""}${hid}${cp && why ? ` data-why="${esc(why)}"` : ""}>交接打包…</button>`}
       <button class="ghost" id="ho-imp" ${line.running ? "disabled" : ""}${hid}>匯入交接包…</button>
-      ${stage === "第3步" && !line.running && d["最近一次"] ? `<button class="ghost" id="ho-clean" hidden>清掉暫存…</button>` : ""}
       ${why && !line.running && !cp ? `<span class="muted">${esc(why)}</span>` : ""}
       <span id="ho-msg" role="status">${line.text ? (line.kind ? `<span class="badge ${line.kind}">${line.kind === "done" ? "已存好" : "沒有存好"}</span> ` : "") + esc(line.text) : ""}</span>
     </div>
@@ -77,6 +78,11 @@ async function hoBoxInit(el, stage) {
   };
   const pack = el.querySelector("#ho-pack");
   if (pack) pack.addEventListener("click", async () => {
+    // 1202-1 #329（畫面預覽第 11 張）：先講會清掉，再選位置；打包前講、不是做完才問
+    const last = stage === "第3步" ? "夥伴交回來時，在總覽按「匯入交接包…」並選原片就能接著看。" : "老師收到後匯入就能檢查。";
+    const go = await uiConfirm({ title: "交接打包", ok: "選存放位置…", cancel: "先不要",
+      message: `打包好之後，會清掉這台的影片與暫存。\n判斷紀錄會留著；總覽上這一集會標「已交出去」。${last}` });
+    if (!go) return;
     if (!d["系統視窗"]) { typed("系統的選資料夾視窗關掉了，打要存交接包的資料夾路徑："); return; }
     pack.disabled = true;
     let r;
@@ -93,47 +99,22 @@ async function hoBoxInit(el, stage) {
     hoBoxInit(el, stage);
   });
   el.querySelector("#ho-imp").addEventListener("click", () => hoOpenImport());
-  const cl = el.querySelector("#ho-clean");
-  if (cl && !(hoWatch === stage && job && job["狀態"] === "已存好")) {
-    apiGet("/api/handoff/clean-plan").then((plan) => {
-      if (!document.body.contains(cl) || !plan["合計"] || !plan["有交接包"]) return;
-      cl.textContent = `清掉暫存（約 ${hoSize(plan["合計"])}）…`;
-      cl.hidden = false;
-      cl.addEventListener("click", () => hoAskClean(msg));
-    }).catch(() => {});
-  }
   clearTimeout(hoPollTimer);
   if (line.running) hoPollTimer = setTimeout(() => { if (document.body.contains(el)) hoBoxInit(el, stage); }, 1000);
   else if (hoWatch === stage && job && job["狀態"] === "已存好") {
     hoWatch = null;
-    // 宇軒 10-23：成功訊息一律彈出視窗。第 3 步：存好的那一句跟「建議清掉」放同一個視窗（沒有可清的才單獨說存好了）
+    // 宇軒 10-23：成功訊息一律彈出視窗。1202-1：核對過已經直接清掉了（目前這一集也已拿掉）→ 說存好、空出多少，回總覽
     const saved = job["說明"] || "交接包已存好。";
-    if (stage === "第3步") hoAskClean(msg, saved);   // 段 1：老師交出去之後，建議清掉 Ubuntu 裡的原片複本和暫存
-    else uiAlert({ title: "交接包已存好", message: saved, ok: "好" });
+    await cleanedAlert("交接包已存好", `${saved}\n已清掉這台這一集的影片與暫存，空出 ${hoSize(job["省下位元組"])}。`);   // #290：Windows 上多提醒還給 C 槽
+    location.hash = "#overview";
+    if (typeof render === "function") render();
   } else if (hoWatch === stage && job) {
     hoWatch = null;
-    if (job["狀態"] === "失敗" && job["意外"]) hoErrAlert("交接包沒有存好", job["錯誤"] || "沒有存好", `第 ${stage === "第5步" ? 5 : 3} 步・交接打包`);
-  }
-}
-
-// 第 3 步交接打包成功、核對過之後：建議清掉這一集的原片複本和暫存（33 號設計 §6，宇軒 10-20 定的字句）
-async function hoAskClean(msg, saved) {
-  let plan = null;
-  try { plan = await apiGet("/api/handoff/clean-plan"); } catch (e) { plan = null; }
-  if (!plan || !plan["合計"] || !plan["有交接包"]) {
-    if (saved) await uiAlert({ title: "交接包已存好", message: saved, ok: "好" });
-    return;
-  }
-  // 1022-1 起用工具自己的確認視窗（ui.js）；清掉是刪檔，danger
-  const ok = await uiConfirm({ title: "交接包已存好", danger: true, ok: "清掉（建議）", cancel: "先留著",
-    message: `${saved ? `${saved}\n` : ""}建議清掉這一集在 Ubuntu 裡的原片複本和暫存檔（約 ${hoSize(plan["合計"])}），之後匯入夥伴交回的包時，再選一次原片就好。判斷紀錄會留著。` });
-  if (!ok) return;
-  try {
-    const r = await apiPost("/api/handoff/clean-copy", { "清單指紋": plan["清單指紋"] }, { quiet: true });
-    await cleanedAlert("清掉了", `已清掉，空出 ${hoSize(r["省下位元組"])}。`);   // #290：Windows 上多提醒還給 C 槽
-  } catch (e) {
-    if (hoUnexpected(e)) await hoErrAlert("沒有清掉", e.message, "第 3 步・清掉暫存");
-    else if (msg) msg.insertAdjacentHTML("beforeend", ` <span class="badge error">沒有清</span> ${esc(e.message)}`);
+    if (job["狀態"] === "失敗" && (job["意外"] || job["代碼"])) {
+      // 1202-1：錯誤用短代碼，不再叫人通知開發者；完整原文在伺服器紀錄
+      uiAlert({ title: "交接包沒有存好", ok: "知道了",
+        message: `這一集還在，沒有刪掉。\n請把這個畫面截圖傳給開發者。\n錯誤代碼 ${job["代碼"] || "P08"}${job["代碼說明"] ? `（${job["代碼說明"]}）` : ""}` });
+    }
   }
 }
 
@@ -377,32 +358,34 @@ function hoOverviewCardHtml() {
     <button class="secondary" id="hoImportBtn">匯入交接包…</button></div>`;
 }
 
-// 專案清單那一列的「已交出去」徽章與「清掉這集」（純函式；p 是 /api/projects 的一列）
+// 專案清單那一列：徽章（已交出去優先、否則已移出）＋分析沒做完的「刪掉這集」（純函式；p 是 /api/projects 的一列）
 function hoRowHtml(p) {
   const h = p["交接"];
   if (!h) return "";
-  return ` <span class="badge">已交出去</span> <button class="ghost ho-clean" data-path="${esc(p["路徑"])}">清掉這集（${esc(hoSize(h["大小"]))}）</button>`;
+  const badge = h["已交出去"] ? ` <span class="badge">已交出去</span>` : h["已移出"] ? ` <span class="badge">${esc(h["標籤"] || "已移出")}</span>` : "";
+  const del = h["可刪"] ? ` <button class="ghost bp-del" data-path="${esc(p["路徑"])}" data-name="${esc(p["顯示名稱"] || p["名稱"] || "")}" data-size="${esc(String(h["刪掉大小"] || 0))}">刪掉這集</button>` : "";
+  return badge + del;
+}
+
+// 已移出的那一列下面多一行：打包檔在哪、要再看怎麼辦（純函式）
+function hoRowNoteHtml(p) {
+  const h = p["交接"];
+  if (!h || !h["已移出"]) return "";
+  return `<div class="muted">打包檔在 ${esc(h["已移出"]["位置顯示"] || "你選的位置")}　要再看，請按「匯入交接包」並選原片</div>`;
+}
+
+// 已移出、沒有夥伴交接中：只剩紀錄，沒有東西可以切換過去看（純函式）
+function hoRowOnlyRecords(p) {
+  const h = p["交接"];
+  return !!(h && h["已移出"] && !h["已交出去"]);
 }
 
 function hoBindOverview(root, list) {
   const b = root.querySelector("#hoImportBtn");
   if (b) b.addEventListener("click", () => hoOpenImport());
-  root.querySelectorAll(".ho-clean").forEach((btn) => btn.addEventListener("click", async () => {
-    const p = (list || []).find((x) => x["路徑"] === btn.dataset.path) || {};
-    const h = p["交接"] || {};
-    const ok = await uiConfirm({ title: "清掉這集？", danger: true, ok: "清掉這集", cancel: "先留著",
-      message: `「${p["顯示名稱"] || p["名稱"] || ""}」已經交出去了。清掉之後，這台的整個工作資料夾${h["含原片複本"] ? "和複製進 Ubuntu 的原片" : ""}都會移除（約 ${hoSize(h["大小"])}）。\n請確認交接包已經上傳到雲端空間。要回頭看可以重新匯入。` });
-    if (!ok) return;
-    btn.disabled = true;
-    let r;
-    try { r = await apiPost("/api/handoff/clean-episode", { "路徑": btn.dataset.path }, { quiet: true }); }
-    catch (e) {
-      btn.disabled = false;
-      if (hoUnexpected(e)) await hoErrAlert("沒有清掉", e.message, "總覽・清掉這集");
-      else await uiAlert({ title: "還不能清掉這集", message: e.message });   // 總覽這一列沒地方放紅字：一般提醒視窗
-      return;
-    }
-    await cleanedAlert("清掉了", `已清掉這集，空出 ${hoSize(r["省下位元組"])}。`);   // #290
-    if (typeof render === "function") render();
+  if (typeof bpBindOverview === "function") bpBindOverview();   // 1202-1：全部專案打包小卡（batch.js）
+  root.querySelectorAll(".bp-del").forEach((btn) => btn.addEventListener("click", () => {
+    if (typeof bpDelete !== "function") return;
+    bpDelete({ "路徑": btn.dataset.path, "名稱": btn.dataset.name, "大小": Number(btn.dataset.size) }, null);   // 刪完 render 總覽
   }));
 }
