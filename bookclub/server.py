@@ -1588,7 +1588,8 @@ class BookclubServer(ThreadingHTTPServer):
         out: dict = {"系統": fileio.platform_kind(), "系統視窗": fileio.folder_picker_enabled()}
         job = self.handoff_job
         cur = self._workdir
-        out["打包"] = job.to_dict() if job is not None and cur is not None and job.workdir == cur else None
+        # 清掉之後目前專案會被拿掉（cur 是 None）：畫面還要看到「已存好、已清掉」，所以這時候也回
+        out["打包"] = job.to_dict() if job is not None and (cur is None or job.workdir == cur) else None
         if cur is not None:
             why = self._handoff_busy()
             out["可以打包"] = {
@@ -1756,7 +1757,8 @@ class BookclubServer(ThreadingHTTPServer):
         if free < need:
             return {"ok": False, "空間不夠": {"位置顯示": disp, "剩下位元組": free, "需要位元組": need, "差位元組": need - free}}
         skipped = [{"路徑": e["路徑"], "名稱": e["名稱"], "原因": e["原因"], "可刪": e["略過碼"] == "未分析完"}
-                   for e in plans if not e["打包"] and e["略過碼"] in ("未分析完", "已交出去")]
+                   for e in handoff.batch_plan(list(known.values()), with_size=False)   # 沒打包的原因：整份清單（不只勾的）
+                   if not e["打包"] and e["略過碼"] in ("未分析完", "已交出去")]
         job = handoff.BatchJob(loc, [Path(e["路徑"]) for e in todo], display=disp, busy=self._clean_busy, skipped=skipped,
                                prev=prev)
         job.warning = closing.ubuntu_inside_warning(kind, loc)

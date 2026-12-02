@@ -111,20 +111,17 @@ def test_pack_api_and_clean():
         assert code == 200 and r["ok"]
         st = _wait(base, "打包")
         assert st["打包"]["狀態"] == "已存好" and "請上傳到雲端空間" in st["打包"]["說明"]
-        assert st["最近一次"]["哪一段"] == "第3步" and len(list(loc.glob("*.zip"))) == 1
-        plan = _call(base, "/api/handoff/clean-plan")[1]
-        assert plan["有交接包"] and plan["合計"] > 0 and not plan["含原片複本"]
-        code, r = _call(base, "/api/handoff/clean-copy", {"清單指紋": "不對"})
-        assert code == 400
-        code, r = _call(base, "/api/handoff/clean-copy", {"清單指紋": plan["清單指紋"]})
-        assert code == 200 and r["省下位元組"] > 0 and video.is_file() and not (w / "audio.flac").exists()
+        assert handoff.last_export(w)["哪一段"] == "第3步" and len(list(loc.glob("*.zip"))) == 1
+        # 1202-1 #329：核對過直接清（已移出＋已交出去），目前專案拿掉；Mac 原片不碰
+        assert st["打包"]["已清掉"] and st["打包"]["省下位元組"] > 0 and video.is_file() and not (w / "audio.flac").exists()
+        assert handoff.moved_out(w) and handoff.handed_over(w) and not httpd.has_workdir
     finally:
         fileio.pick_folder = orig
         httpd.shutdown()
         httpd.server_close()
 
 
-def test_import_api_switches_project_then_clean_episode():
+def test_import_api_switches_project_then_pack_clears():
     w, video = _teacher()
     loc = Path(tempfile.mkdtemp())
     job = handoff.PackJob(w, loc, handoff.STAGE3)
@@ -168,25 +165,20 @@ def test_import_api_switches_project_then_clean_episode():
         assert httpd.workdir == w2, "匯入好了切到這一集"
         assert str(w2) in [p["路徑"] for p in _call(base, "/api/projects")[1]["專案"]]
         assert _call(base, "/api/handoff/state")[1]["匯入"]["交接包"] is None, "做完清掉選過的包與原片"
-        # 夥伴做完、第 5 步交接打包 → 總覽「已交出去」→ 清掉這集
+        # 夥伴做完、第 5 步交接打包 → 核對過直接清：總覽那一列「已交出去」＋已移出（打包檔位置）
         prod = w2 / "輸出" / "成品_v1_0-3_sw.mp4"
         prod.parent.mkdir(parents=True, exist_ok=True)
         prod.write_bytes(b"0" * 1000)
         (w2 / "覆核").mkdir(exist_ok=True)
         (w2 / "覆核" / "成品檢查.json").write_text(json.dumps({"成品影片": "輸出/成品_v1_0-3_sw.mp4"}), encoding="utf-8")
-        code, r = _call(base, "/api/handoff/clean-episode", {"路徑": str(w2)})
-        assert code == 400 and "還沒交出去" in r["error"]
         code, r = _call(base, "/api/handoff/pack", {"段": "第5步", "路徑": str(loc)})
         assert code == 200
         assert _wait(base, "打包")["打包"]["狀態"] == "已存好"
         row = next(p for p in _call(base, "/api/projects")[1]["專案"] if p["路徑"] == str(w2))
-        assert row["交接"] and row["交接"]["大小"] > 0
-        code, r = _call(base, "/api/handoff/clean-episode", {"路徑": str(w2)})
-        assert code == 200 and not w2.exists() and v2.is_file()
-        assert str(w2) not in [p["路徑"] for p in _call(base, "/api/projects")[1]["專案"]]
-        assert not httpd.has_workdir
-        code, r = _call(base, "/api/handoff/clean-episode", {"路徑": str(w)})
-        assert code == 403, "不在專案清單上的不清"
+        assert row["交接"]["已交出去"] and row["交接"]["已移出"]["檔名"].endswith(".zip") and not prod.exists() and v2.is_file()
+        assert str(w2) in [p["路徑"] for p in _call(base, "/api/projects")[1]["專案"]], "專案還在清單上"
+        assert not httpd.has_workdir, "清掉的這一集不再是目前專案"
+        assert _call(base, "/api/handoff/clean-episode", {"路徑": str(w2)})[0] == 404, "舊的清掉這集已拿掉"
     finally:
         fileio.pick_file, handoff.probe_duration, handoff._ensure_audio = orig_pick, orig_probe, orig_audio
         httpd.shutdown()
