@@ -90,7 +90,7 @@ def test_pack_api_and_clean():
     orig = fileio.pick_folder
     try:
         code, st = _call(base, "/api/handoff/state")
-        assert code == 200 and st["可以打包"]["第3步"] is None and "第 4 步" in st["可以打包"]["第5步"]
+        assert code == 200 and st["可以打包"]["第3步"] is None and st["可以打包"]["第5步"] is None   # 快照：沒有成品也能打包
         assert st["打包"] is None and st["匯入"]["交接包"] is None
         before = _files(w)
         fileio.pick_folder = lambda title: None              # 假的視窗：按了取消
@@ -101,8 +101,6 @@ def test_pack_api_and_clean():
         assert code == 200 and r["路徑"] == str(loc)
         code, r = _call(base, "/api/handoff/pack", {"段": "第3步", "路徑": str(w / "校對")})
         assert code == 400 and "工作資料夾裡" in r["error"]
-        code, r = _call(base, "/api/handoff/pack", {"段": "第5步", "路徑": str(loc)})
-        assert code == 400 and "第 4 步" in r["error"]
         httpd.exec_state["running"] = True
         code, r = _call(base, "/api/handoff/pack", {"段": "第3步", "路徑": str(loc)})
         assert code == 400 and "第 4 步正在跑" in r["error"]
@@ -160,7 +158,7 @@ def test_import_api_switches_project_then_pack_clears():
         assert code == 200
         st = _wait(base, "匯入")
         res = st["匯入"]["工作"]["結果"]
-        assert st["匯入"]["工作"]["狀態"] == "完成" and res["去哪一步"] == "step4" and res["新建"]
+        assert st["匯入"]["工作"]["狀態"] == "完成" and res["去哪一步"] == "step3" and res["新建"]
         w2 = Path(res["工作區"])
         assert httpd.workdir == w2, "匯入好了切到這一集"
         assert str(w2) in [p["路徑"] for p in _call(base, "/api/projects")[1]["專案"]]

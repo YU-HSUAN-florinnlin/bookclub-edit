@@ -2,7 +2,7 @@
 /* 1022-1（#263）：工具自己的確認／輸入／提示視窗，取代瀏覽器內建的 confirm()、prompt()、alert()。
  * 內建框標題是「localhost:8766 顯示」、長文擠成一團、按鈕只有「確定／取消」，老師看不懂要按哪一顆。
  *
- *   await uiConfirm({title, message, ok, cancel, danger})  → true（按了主要按鈕）／false（取消、✕、Esc）
+ *   await uiConfirm({title, message, ok, cancel, danger, boldFirst})  → true（按了主要按鈕）／false（取消、✕、Esc）
  *     兩顆按鈕都是「要做的事」時加 dismiss: null → ✕、Esc 回 null（＝這次的修改不算），跟按取消鈕分開
  *   await uiPrompt({title, message, placeholder, ok, value}) → 打的字（去頭尾空白前的原樣）／null（取消）
  *   await uiAlert({title, message, ok})                     → 關掉時 resolve
@@ -100,6 +100,10 @@ function uiOpen(kind, opts, finish) {
   body.className = "rv-modal-body";
   body.id = `ui-dlg-b-${n}`;
   body.appendChild(uiParas(o.message));
+  if (o.boldFirst) {   // 第一段（粗體一句重點）加粗：停止全部專案打包的確認視窗（畫面第 6 張）
+    const p0 = body.querySelector("p");
+    if (p0) p0.style.fontWeight = "700";
+  }
   let input = null;
   if (kind === "prompt") {
     input = document.createElement("input");

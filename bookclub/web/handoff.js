@@ -29,7 +29,7 @@ function hoPackLine(job) {
   if (s === "清理中") return { running: true, text: "正在清掉影片與暫存…", kind: "" };
   if (s === "已存好") return { running: false, text: job["說明"] || "已存好。", kind: "done" };
   if (s === "停止") return { running: false, text: job["錯誤"] || "停下來了。", kind: "" };
-  return { running: false, text: job["錯誤"] || "沒有存好", kind: "error" };
+  return { running: false, text: job["錯誤"] || "沒有存好", kind: "error", label: job["代碼"] === "P07" ? "存好了，還沒清掉" : "沒有存好" };
 }
 
 async function hoBoxInit(el, stage) {
@@ -54,7 +54,7 @@ async function hoBoxInit(el, stage) {
         : `<button class="secondary" id="ho-pack" ${why ? "disabled" : ""}${hid}${cp && why ? ` data-why="${esc(why)}"` : ""}>交接打包…</button>`}
       <button class="ghost" id="ho-imp" ${line.running ? "disabled" : ""}${hid}>匯入交接包…</button>
       ${why && !line.running && !cp ? `<span class="muted">${esc(why)}</span>` : ""}
-      <span id="ho-msg" role="status">${line.text ? (line.kind ? `<span class="badge ${line.kind}">${line.kind === "done" ? "已存好" : "沒有存好"}</span> ` : "") + esc(line.text) : ""}</span>
+      <span id="ho-msg" role="status">${line.text ? (line.kind ? `<span class="badge ${line.kind}">${line.kind === "done" ? "已存好" : line.label || "沒有存好"}</span> ` : "") + esc(line.text) : ""}</span>
     </div>
     <div id="ho-typed" hidden><p class="hint" id="ho-typed-why"></p>
       <input type="text" id="ho-path" size="50" placeholder="資料夾的完整路徑">
@@ -81,7 +81,7 @@ async function hoBoxInit(el, stage) {
     // 1202-1 #329（畫面預覽第 11 張）：先講會清掉，再選位置；打包前講、不是做完才問
     const last = stage === "第3步" ? "夥伴交回來時，在總覽按「匯入交接包…」並選原片就能接著看。" : "老師收到後匯入就能檢查。";
     const go = await uiConfirm({ title: "交接打包", ok: "選存放位置…", cancel: "先不要",
-      message: `打包好之後，會清掉這台的影片與暫存。\n判斷紀錄會留著；總覽上這一集會標「已交出去」。${last}` });
+      message: `打包好之後，會清掉這台的影片與暫存。\n判斷紀錄會留著；目前有成品的話，這一版成品也會一起包進去；總覽上這一集會標「已交出去」。${last}` });
     if (!go) return;
     if (!d["系統視窗"]) { typed("系統的選資料夾視窗關掉了，打要存交接包的資料夾路徑："); return; }
     pack.disabled = true;
@@ -110,10 +110,11 @@ async function hoBoxInit(el, stage) {
     if (typeof render === "function") render();
   } else if (hoWatch === stage && job) {
     hoWatch = null;
-    if (job["狀態"] === "失敗" && (job["意外"] || job["代碼"])) {
-      // 1202-1：錯誤用短代碼，不再叫人通知開發者；完整原文在伺服器紀錄
-      uiAlert({ title: "交接包沒有存好", ok: "知道了",
-        message: `這一集還在，沒有刪掉。\n請把這個畫面截圖傳給開發者。\n錯誤代碼 ${job["代碼"] || "P08"}${job["代碼說明"] ? `（${job["代碼說明"]}）` : ""}` });
+    if (job["狀態"] === "失敗" && job["意外"]) {
+      // 1202-1：只有意外的錯誤才跳視窗（用短代碼，不再叫人通知開發者；完整原文在伺服器紀錄）；自己能改正的錯誤紅字留在原處
+      const saved = job["代碼"] === "P07";   // 打包檔存好了、只是這台還沒清掉
+      uiAlert({ title: saved ? "交接包存好了，但這台還沒清掉" : "交接包沒有存好", ok: "知道了",
+        message: `${saved ? "這一集的影片都還在。" : "這一集還在，沒有刪掉。"}\n請把這個畫面截圖傳給開發者。\n錯誤代碼 ${job["代碼"] || "P08"}${job["代碼說明"] ? `（${job["代碼說明"]}）` : ""}` });
     }
   }
 }
@@ -204,10 +205,11 @@ async function hoRenderImport(dlg) {
     const opts = ask["選項"] || [];
     const kinds = ask["改過類別"] || [];
     const kindLine = kinds.length ? `<p>改過的地方：${esc(kinds.slice(0, 3).join("、"))}${kinds.length > 3 ? `等 ${kinds.length} 類` : ""}</p>` : "";
-    const yesLabel = ask["可以另建"] ? "繼續" : ask["建議不匯入"] ? "還是要匯入" : "繼續匯入";
+    const yesLabel = ask["是鈕"] || (ask["可以另建"] ? "繼續" : ask["建議不匯入"] ? "還是要匯入" : "繼續匯入");
+    const noLabel = ask["否鈕"] || "不匯入";
     const btns = ask["只能不匯入"] ? `<button class="primary" id="ho-no">不匯入</button>`
       : ask["建議不匯入"] ? `<button class="ghost" id="ho-yes">${yesLabel}</button><button class="primary" id="ho-no">不匯入（建議）</button>`
-      : `<button class="ghost" id="ho-no">不匯入</button><button class="primary" id="ho-yes">${yesLabel}</button>`;
+      : `<button class="ghost" id="ho-no">${esc(noLabel)}</button><button class="primary" id="ho-yes">${esc(yesLabel)}</button>`;
     bottom = `<div class="ho-ask"><p><b>${esc(ask["重點"] || "")}</b></p><p>${esc(ask["說明"] || "")}</p>${kindLine}
       ${ask["只能不匯入"] ? "" : `<p class="muted">要換掉的工作區：${esc(ask["工作區名稱"] || "")}</p>`}
       ${opts.length ? `<ul class="ho-list">${opts.map((x, i) => `<li><label><input type="radio" name="ho-pick" value="${esc(x)}" ${i ? "" : "checked"}> ${esc(x)}</label></li>`).join("")}</ul>` : ""}
@@ -374,10 +376,10 @@ function hoRowNoteHtml(p) {
   return `<div class="muted">打包檔在 ${esc(h["已移出"]["位置顯示"] || "你選的位置")}　要再看，請按「匯入交接包」並選原片</div>`;
 }
 
-// 已移出、沒有夥伴交接中：只剩紀錄，沒有東西可以切換過去看（純函式）
+// 已移出（不管有沒有交給夥伴）：只剩紀錄，切進去是空的，沒有「切換」；要再看就匯入打包檔（純函式）
 function hoRowOnlyRecords(p) {
   const h = p["交接"];
-  return !!(h && h["已移出"] && !h["已交出去"]);
+  return !!(h && h["已移出"]);
 }
 
 function hoBindOverview(root, list) {

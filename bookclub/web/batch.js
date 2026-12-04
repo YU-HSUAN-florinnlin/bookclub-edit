@@ -265,6 +265,7 @@ function bpProgress(job0, retryPath) {
     stop.disabled = true;
     const done = (await apiGet("/api/batch/state").catch(() => ({})))["工作"] || job0;
     const ok = await uiConfirm({ title: "要停止全部專案打包嗎？", ok: "停止", cancel: "繼續打包",
+      boldFirst: true,   // 畫面第 6 張：第一句粗體
       message: `已經打包好的 ${done["已完成"] || 0} 集會留著，也已經清掉了。\n正在打包的「${done["集名"] || ""}」會停下來，這一集不會清掉，跟按之前一樣。之後再按「全部專案打包…」，會從還沒打包的集數接著做。` });
     if (!ok) { stop.disabled = false; return; }
     try { await apiPost("/api/batch/cancel", {}, { quiet: true }); stop.textContent = "正在停止…"; }
@@ -280,7 +281,7 @@ function bpProgress(job0, retryPath) {
       fileLine.textContent = bpFileLine(pj);
       bar.max = Math.max(Number((pj || {})["共位元組"] || 0), 1);
       bar.value = Number((pj || {})["已存位元組"] || 0);   // 每換一集從 0 重新跑
-      total.textContent = `已完成 ${job["已完成"]} 集。存到 ${job["資料夾"] || job["位置顯示"] || ""}\n請不要關掉工具；做完會自動跳出結果。`;
+      total.textContent = `已完成 ${job["已完成"]} 集、跳過 ${job["跳過"] || 0} 集。存到 ${job["資料夾"] || job["位置顯示"] || ""}\n請不要關掉工具；做完會自動跳出結果。`;
       total.style.whiteSpace = "pre-line";
       if (job["提醒"]) { warn.hidden = false; warn.textContent = job["提醒"]; }
       bpPollTimer = setTimeout(tick, 600);
@@ -301,7 +302,9 @@ async function bpFinish(job, retryPath) {
     await uiAlert({ title: "全部專案打包沒有做完", ok: "知道了",
       message: `已經打包好的集數會留著。\n請把這個畫面截圖傳給開發者。\n錯誤代碼 ${job["代碼"] || "P08"}　詳細紀錄在打包資料夾的「打包紀錄.txt」` });
   }
-  bpLast = { job, kind: (bpPlan || {})["系統"] || "mac" };
+  let kind = (bpPlan || {})["系統"];
+  if (!kind) { try { kind = (await apiGet("/api/batch/state"))["系統"]; } catch (e) { kind = null; } }   // 小 1：重新整理後 bpPlan 是 null
+  bpLast = { job, kind: kind || "mac" };
   if (retryPath) {   // 「再試一次」那一集還是沒存好：三行小視窗，關掉之後回完成視窗
     const bad = ((job["結果"] || {})["沒存好"] || []).find((x) => x["路徑"] === retryPath);
     if (bad) {

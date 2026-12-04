@@ -418,11 +418,7 @@ def _handoff_info(d: Path) -> dict | None:
         can = False
         size = 0
         if not sent and not mv:
-            try:
-                handoff.unfinished_check(d)
-                can, size = True, handoff.unfinished_size(d)
-            except handoff.HandoffError:
-                pass
+            can, size = handoff.unfinished_info(d)
         if not (sent or mv or can):
             return None
         return {"已交出去": sent, "已移出": ({k: mv.get(k) for k in ("時間", "位置顯示", "檔名")} if mv else None),
@@ -1373,6 +1369,8 @@ class BookclubServer(ThreadingHTTPServer):
                 return "成品正在複製，複製完才能結案打包。"
             if self.close_job is not None and self.close_job.running:
                 return "結案打包正在存，等它存完。"
+            if self.handoff_running():   # 建議 3：全部專案打包、交接打包、匯入在做的時候，不能同時結案打包（會同時讀、同時刪同一個工作區）
+                return "交接打包、匯入或全部專案打包正在做，等它做完再結案打包。"
         return None
 
     def close_state(self) -> dict:
@@ -1502,20 +1500,20 @@ class BookclubServer(ThreadingHTTPServer):
         job.cancel()
         return {"ok": True}
 
-    def _clean_busy(self) -> str | None:
+    def _clean_busy(self, what: str = "清") -> str | None:
         """清之前（§4.3 第 4 點）：第 4 步、影片分析、輸出成品、複製有沒有在跑（回原因或 None）。不看結案打包自己
         （存好接著清時，打包工作還算在跑）。#236 的更新指令也看同一個 `/api/run/status`。"""
         if self.exec_running():
-            return "第 4 步正在跑，跑完才能清。"
+            return f"第 4 步正在跑，跑完才能{what}。"
         if self.run_status_running():
-            return "影片分析正在跑，跑完才能清。"
+            return f"影片分析正在跑，跑完才能{what}。"
         if self._rescan_running():
-            return "還在找老師提到的名字，等它做完再清。"
+            return f"還在找老師提到的名字，等它做完再{what}。"
         with self.pick_lock:
             if self.final_exporting:
-                return "成品正在輸出，等它做完再清。"
+                return f"成品正在輸出，等它做完再{what}。"
             if self.exporting or any(getattr(j, "running", False) for j in self.copy_jobs.values()):
-                return "正在複製檔案，複製完才能清。"
+                return f"正在複製檔案，複製完才能{what}。"
         return None
 
     def close_clean(self, body: dict) -> dict:
@@ -1594,7 +1592,7 @@ class BookclubServer(ThreadingHTTPServer):
             why = self._handoff_busy()
             out["可以打包"] = {
                 handoff.STAGE3: why or (None if (cur / "校對" / "段落.json").is_file() else "第 1 步影片分析還沒做完。"),
-                handoff.STAGE5: why or (None if handoff.current_products(cur) else "還沒有成品：先到第 4 步組裝一次。")}
+                handoff.STAGE5: why or (None if (cur / "校對" / "段落.json").is_file() else "第 1 步影片分析還沒做完。")}   # 快照：沒有成品也能打包
             out["已交出去"] = handoff.handed_over(cur)
             mv = handoff.moved_out(cur)
             out["已移出"] = {k: mv.get(k) for k in ("時間", "位置顯示", "檔名")} if mv else None
@@ -1631,7 +1629,7 @@ class BookclubServer(ThreadingHTTPServer):
         stage = str(body.get("段") or "")
         if stage not in handoff.STAGES:
             raise ValueError("不認得是第幾步的交接打包。")
-        why = self._handoff_busy()
+        why = self._handoff_busy() or self._clean_busy("交接打包")   # 建議 2：開始前就擋，不要打包好了才清不掉
         if why:
             raise ValueError(why)
         loc = str(body.get("路徑") or "").strip()
@@ -1692,11 +1690,13 @@ class BookclubServer(ThreadingHTTPServer):
         eps = handoff.batch_plan(_unique_dirs(project_dirs()))
         from bookclub import fileio
 
-        return {"集": eps, "餘裕位元組": handoff.PACK_MARGIN_BYTES, "忙碌": self._handoff_busy("打包"), "系統": fileio.platform_kind()}
+        return {"集": eps, "餘裕位元組": handoff.PACK_MARGIN_BYTES, "忙碌": self._handoff_busy("打包") or self._clean_busy("打包"), "系統": fileio.platform_kind()}
 
     def batch_state(self) -> dict:
-        job = self.batch_job
-        return {"工作": job.to_dict() if job is not None else None}
+        from bookclub import fileio
+
+        job = self.batch_job   # 小 1：重新整理之後畫面沒有 plan，系統別（Ubuntu／工具資料夾的說法）靠這裡給
+        return {"工作": job.to_dict() if job is not None else None, "系統": fileio.platform_kind()}
 
     def batch_pick_folder(self) -> dict:
         """`POST /api/batch/pick-folder`：叫系統的選資料夾視窗（說明文字照畫面預覽第 3 張）。取消 → {取消}；叫不起來 → {退回網頁, 說明}。"""
@@ -1716,7 +1716,7 @@ class BookclubServer(ThreadingHTTPServer):
         通過就開背景工作。`重試`＝「再試一次」：同一個打包資料夾、結果接著累加。"""
         from bookclub import closing, fileio, handoff
 
-        why = self._handoff_busy("打包")
+        why = self._handoff_busy("打包") or self._clean_busy("打包")   # 建議 2：有複製、輸出在跑就先擋（一句白話）
         if why:
             raise ValueError(why)
         retry = bool(body.get("重試"))
@@ -1758,8 +1758,10 @@ class BookclubServer(ThreadingHTTPServer):
         free = handoff.free_bytes(loc)
         if free < need:
             return {"ok": False, "空間不夠": {"位置顯示": disp, "剩下位元組": free, "需要位元組": need, "差位元組": need - free}}
-        skipped = [{"路徑": e["路徑"], "名稱": e["名稱"], "原因": e["原因"], "可刪": e["略過碼"] == "未分析完",
-                    "大小": handoff.unfinished_size(e["路徑"]) if e["略過碼"] == "未分析完" else 0}
+        def _can(e: dict) -> tuple[bool, int]:   # 小 2：可刪＝真的能刪（舊位置、已打包的不給按鈕）
+            return handoff.unfinished_info(e["路徑"]) if e["略過碼"] == "未分析完" else (False, 0)
+
+        skipped = [{"路徑": e["路徑"], "名稱": e["名稱"], "原因": e["原因"], "可刪": _can(e)[0], "大小": _can(e)[1]}
                    for e in handoff.batch_plan(list(known.values()), with_size=False)   # 沒打包的原因：整份清單（不只勾的）
                    if not e["打包"] and e["略過碼"] in ("未分析完", "已交出去")]
         job = handoff.BatchJob(loc, [Path(e["路徑"]) for e in todo], display=disp, busy=self._clean_busy, skipped=skipped,

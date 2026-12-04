@@ -251,6 +251,8 @@ def test_move_out_guards():
     job.run()
     assert job.state == "已存好"
     entry = handoff.last_export(w, handoff.STAGE5)
+    # 這支測試直接呼叫 move_out、用沒清的打包：把「包裡有的」補進紀錄（跟 clean=True 的 PackJob 記的一樣）
+    entry = {**entry, "包內": [f["路徑"] for f in handoff.read_manifest(job.dest)["檔案"]]}
     prod = next((w / "輸出").glob("成品_*.mp4"))
 
     def refused(**kw):
@@ -371,26 +373,55 @@ def test_older_own_package_asks_after_newer_pack():
     assert th._import(job.folder / f"{video.stem}.zip", video, candidates=[w]).state == "完成"
 
 
-def test_handed_over_still_blocks_own_import():
-    """單集交給夥伴（已移出＋已交出去）：自己的包照舊不能匯回（第 3 步問、只能不匯入；第 5 步直接擋）。"""
+def test_handed_over_own_import_warns_then_returns():
+    """單集交給夥伴（已移出＋已交出去）：這台可以匯回自己的包，匯入前先提醒（匯回／先不要）；匯回後兩個標記都拿掉，
+    夥伴之後交回來的包照 33 號 §5（交接後又改過就列出來問）。第 3、5 步的包都一樣（審查必修 2）。"""
     w, video = th._teacher()
     j3 = handoff.PackJob(w, Path(tempfile.mkdtemp()), handoff.STAGE3, clean=True, hand_over=True, kind="mac", data=_DATA)
     j3.run()
     assert j3.state == "已存好" and handoff.moved_out(w) and handoff.handed_over(w)
     j = th._import(j3.dest, video, candidates=[w])
-    assert j.state == "要確認" and j.ask["只能不匯入"] and j.ask["重點"] == "這是這台自己交出去的交接包"
-    th._partner_stage5(w)
-    # 第 5 步（夥伴交回老師）：模擬這台有成品、單集打包交出去
+    assert j.state == "要確認" and j.ask["重點"] == "這一集已交給夥伴" and not j.ask["只能不匯入"], (j.state, j.error, j.ask)
+    assert j.ask["說明"] == "夥伴交回來時，會先問你要不要蓋掉你這段時間的修改。"
+    assert (j.ask["是鈕"], j.ask["否鈕"]) == ("匯回", "先不要")
+    assert Path(j.resolved) == w and not (w / "audio.flac").exists()
+    ok = th._import(j3.dest, video, candidates=[w], confirm=True)
+    assert ok.state == "完成" and Path(ok.result["工作區"]) == w and not ok.result["新建"], (ok.state, ok.error)
+    assert not handoff.handed_over(w) and not handoff.moved_out(w)
+    # 第 5 步（有成品）的包：同樣可以匯回，成品也回來
     w5, v5 = th._teacher()
     _with_product(w5)
     j5 = handoff.PackJob(w5, Path(tempfile.mkdtemp()), handoff.STAGE5, clean=True, hand_over=True, kind="mac", data=_DATA)
     j5.run()
     assert j5.state == "已存好" and handoff.handed_over(w5) and handoff.moved_out(w5)
-    bad = th._import(j5.dest, v5, candidates=[w5])
+    a5 = th._import(j5.dest, v5, candidates=[w5])
+    assert a5.state == "要確認" and a5.ask["重點"] == "這一集已交給夥伴", (a5.state, a5.error, a5.ask)
+    b5 = th._import(j5.dest, v5, candidates=[w5], confirm=True)
+    assert b5.state == "完成" and list((w5 / "輸出").glob("成品_*.mp4")) and not handoff.handed_over(w5)
+    # 夥伴交回來的包（另一個交接編號）：這台匯回自己的包之後又改過 → 照常列出來問
+    w6, v6 = th._teacher()
+    j6 = handoff.PackJob(w6, Path(tempfile.mkdtemp()), handoff.STAGE3, clean=True, hand_over=True, kind="mac", data=_DATA)
+    j6.run()
+    w2 = Path(th._import(j6.dest, th._download(v6)).result["工作區"])   # 夥伴那台
+    th._partner_stage5(w2)
+    z_back = th._pack(w2, handoff.STAGE5)
+    assert th._import(j6.dest, v6, candidates=[w6], confirm=True).state == "完成"   # 先匯回自己的
+    seg = w6 / "校對" / "段落.json"
+    data = json.loads(seg.read_text(encoding="utf-8"))
+    data["我改的"] = 1
+    seg.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    back = th._import(z_back, v6, candidates=[w6])
+    assert back.state == "要確認" and back.ask["重點"] == "你交接之後，這台又改過這一集", (back.state, back.error, back.ask)
+
+
+def test_own_import_blocked_when_not_moved_and_handed_over():
+    """只有「已移出」才放行：沒清掉就標了已交出去的（舊版工具做的）自己的包，照舊擋。"""
+    w, video = th._teacher()
+    j3 = handoff.PackJob(w, Path(tempfile.mkdtemp()), handoff.STAGE5, clean=False, hand_over=True)
+    j3.run()
+    assert j3.state == "已存好" and handoff.handed_over(w) and not handoff.moved_out(w)
+    bad = th._import(j3.dest, video, candidates=[w])
     assert bad.state == "失敗" and bad.error == "這個交接包是這台交出去的，不用在這台匯入。"
-    # 夥伴交回來的包（另一個交接編號）照常匯入，匯入後兩個標記都拿掉
-    w2 = Path(th._import(th._pack(w, handoff.STAGE3), th._download(video)).result["工作區"])
-    assert w2 != w
 
 
 def test_partner_return_clears_marks():

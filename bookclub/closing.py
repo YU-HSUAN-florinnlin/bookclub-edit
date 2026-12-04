@@ -1389,14 +1389,15 @@ def _analysis_video(w: Path) -> Path | None:
     return Path(str(v)) if v else None
 
 
-def _video_copy_row(w: Path, kind: str, data: Path | None) -> dict | None:
+def _video_copy_row(w: Path, kind: str, data: Path | None, video: Path | None = None) -> dict | None:
     """§1a 問題 1 甲：WSL 上這個工作區的影片是複製進 `~/讀書會剪輯資料/影片/` 的那一份 → 列進清單（只有這一支）。
-    不是 WSL、影片不在匯入資料夾最上層、是捷徑、別的還沒結案的專案也用這支影片 → 不列。"""
+    不是 WSL、影片不在匯入資料夾最上層、是捷徑、別的還沒結案的專案也用這支影片 → 不列。
+    `video`＝分析結果沒記原片時（分析很早就停）由呼叫的人另外找來的那一支（「刪掉這集」用）。"""
     from bookclub.fileio import VIDEO_EXTS
 
     if kind != "wsl":
         return None
-    v = _analysis_video(w)
+    v = video if video is not None else _analysis_video(w)
     if v is None:
         return None
     if data is None:
