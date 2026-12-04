@@ -190,7 +190,7 @@ def test_r2_crash_mid_move_out_does_not_lose_product():
     pf = next(f for f in m["檔案"] if f["路徑"].endswith(".mp4"))
     assert pf["sha256"] == digest, "新的包帶到了成品"
     assert not (w / handoff.MOVE_DIR).exists() and not list(w.rglob("成品_*.mp4"))
-    # 放不回去（原位已經有別的檔）：不刪、不蓋，P07
+    # 放不回去（原位已經有別的檔）：不刪、不蓋，P09
     w2, _v2 = th._teacher()
     (w2 / handoff.MOVE_DIR / "輸出").mkdir(parents=True)
     (w2 / handoff.MOVE_DIR / "輸出" / "成品_x.mp4").write_bytes(b"a")
@@ -200,7 +200,7 @@ def test_r2_crash_mid_move_out_does_not_lose_product():
         handoff.restore_move_tmp(w2)
         raise AssertionError("應該停下來")
     except handoff.HandoffError as e:
-        assert e.code == "P07"
+        assert e.code == "P09"
     assert (w2 / handoff.MOVE_DIR / "輸出" / "成品_x.mp4").read_bytes() == b"a" and (w2 / "輸出" / "成品_x.mp4").read_bytes() == b"b"
 
 

@@ -293,7 +293,11 @@ def recall_current() -> Path | None:
     if not cur:
         return None
     d = Path(cur)
-    return d if d.is_dir() and known_project(d) else None
+    if not (d.is_dir() and known_project(d)):
+        return None
+    from bookclub import handoff
+
+    return None if handoff.moved_out(d) else d   # 已移出的那一集（影片與暫存清掉了）不接回：回總覽，不停在空的工作區
 
 
 def known_project(d: Path) -> bool:
@@ -1590,9 +1594,13 @@ class BookclubServer(ThreadingHTTPServer):
         out["打包"] = job.to_dict() if job is not None and (cur is None or job.workdir == cur) else None
         if cur is not None:
             why = self._handoff_busy()
-            out["可以打包"] = {
-                handoff.STAGE3: why or (None if (cur / "校對" / "段落.json").is_file() else "第 1 步影片分析還沒做完。"),
-                handoff.STAGE5: why or (None if (cur / "校對" / "段落.json").is_file() else "第 1 步影片分析還沒做完。")}   # 快照：沒有成品也能打包
+            if why is None:
+                try:
+                    handoff.check_not_moved(cur)
+                except handoff.HandoffError as e:
+                    why = str(e)
+            ok = why or (None if (cur / "校對" / "段落.json").is_file() else "第 1 步影片分析還沒做完。")
+            out["可以打包"] = {handoff.STAGE3: ok, handoff.STAGE5: ok}   # 快照：沒有成品也能打包；已移出的不能再打包
             out["已交出去"] = handoff.handed_over(cur)
             mv = handoff.moved_out(cur)
             out["已移出"] = {k: mv.get(k) for k in ("時間", "位置顯示", "檔名")} if mv else None
@@ -1636,8 +1644,10 @@ class BookclubServer(ThreadingHTTPServer):
         if not loc or not Path(loc).expanduser().is_absolute():
             raise ValueError("請選一個資料夾（要完整的路徑）。")
         try:
+            handoff.check_not_moved(self.workdir)   # 已移出的集數再打包，新包沒有成品
             items = handoff.pack_items(self.workdir, stage)
-            locp = handoff.check_location(self.workdir, loc, handoff.items_size(items))
+            # 小 3：上次清到一半留在暫存的檔，打包開始時會先放回去，空間預估要算進去
+            locp = handoff.check_location(self.workdir, loc, handoff.items_size(items) + handoff.tmp_bytes(self.workdir))
         except handoff.HandoffError as e:
             raise (Unexpected if isinstance(e, handoff.HandoffProblem) else ValueError)(str(e)) from None
         kind = fileio.platform_kind()

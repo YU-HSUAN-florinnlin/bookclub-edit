@@ -469,7 +469,7 @@ def test_pack_error_codes():
     job = handoff.PackJob(gone, Path(tempfile.mkdtemp()), handoff.STAGE3)
     job.run()
     assert job.code == "P01"
-    assert set(handoff.ERR_CODES) == {f"P0{i}" for i in range(1, 9)}
+    assert set(handoff.ERR_CODES) == {f"P0{i}" for i in range(1, 10)}
 
 
 def test_byte_progress():

@@ -316,6 +316,20 @@ async function bpFinish(job, retryPath) {
   if (typeof render === "function") render();
 }
 
+// 沒存好那一集的黃框說明（純函式）：照錯誤代碼寫，不一律說「D 槽沒接好」。P05 用後端照實際原因寫好的那一句（存放位置不能寫，或這一集有檔讀不到）
+function bpFailLine(x) {
+  const code = x["代碼"];
+  const tail = "這一集還在，沒有刪掉。";
+  if (code === "P04") return `存的地方空間不夠，清出空間或換個位置再試。${tail}`;
+  if (code === "P05") return `${x["訊息"] || "寫檔沒有成功。"}${tail}`;
+  if (code === "P07") return "打包檔存好了，但這一集還沒清掉，影片都還在。";
+  if (code === "P06") return `存好之後核對不對，換個位置再試。${tail}`;
+  if (code === "P03") return `打包的時候這一集的檔案又變了，等它做完再試一次。${tail}`;
+  if (code === "P09") return `上次清到一半，有些成品或聲音檔放不回原位，先不打包。${tail}`;
+  if (code === "P01" || code === "P02") return `${x["說明"] || "這一集的資料不齊"}。${tail}`;
+  return `發生沒想到的錯誤。${tail}`;
+}
+
 async function bpDone() {
   const job = bpLast && bpLast.job;
   if (!job || !job["結果"]) return;
@@ -337,7 +351,7 @@ async function bpDone() {
       box.className = "bp-warnbox";
       const txt = document.createElement("div");
       txt.append(Object.assign(document.createElement("div"), { textContent: x["名稱"] }),
-        Object.assign(bpPara("這一集還在，沒有刪掉。可能是 D 槽沒接好或空間不夠。", "muted"), { style: "margin:2px 0" }),
+        Object.assign(bpPara(bpFailLine(x), "muted"), { style: "margin:2px 0" }),
         Object.assign(bpPara(`錯誤代碼 ${x["代碼"]}`, "muted"), { style: "font-size:12px;margin:0" }));
       const retry = bpBtn("再試一次", "ghost", () => bpRetry(ctl, x));
       box.append(txt, retry);

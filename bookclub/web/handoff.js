@@ -29,7 +29,7 @@ function hoPackLine(job) {
   if (s === "清理中") return { running: true, text: "正在清掉影片與暫存…", kind: "" };
   if (s === "已存好") return { running: false, text: job["說明"] || "已存好。", kind: "done" };
   if (s === "停止") return { running: false, text: job["錯誤"] || "停下來了。", kind: "" };
-  return { running: false, text: job["錯誤"] || "沒有存好", kind: "error", label: job["代碼"] === "P07" ? "存好了，還沒清掉" : "沒有存好" };
+  return { running: false, text: job["錯誤"] || "沒有存好", kind: "error", label: job["存好了"] ? "存好了，還沒清掉" : "沒有存好" };
 }
 
 async function hoBoxInit(el, stage) {
@@ -112,7 +112,7 @@ async function hoBoxInit(el, stage) {
     hoWatch = null;
     if (job["狀態"] === "失敗" && job["意外"]) {
       // 1202-1：只有意外的錯誤才跳視窗（用短代碼，不再叫人通知開發者；完整原文在伺服器紀錄）；自己能改正的錯誤紅字留在原處
-      const saved = job["代碼"] === "P07";   // 打包檔存好了、只是這台還沒清掉
+      const saved = !!job["存好了"];   // 打包檔真的在、只是這台還沒清掉（不看代碼：P07 也可能發生在打包開始之前）
       uiAlert({ title: saved ? "交接包存好了，但這台還沒清掉" : "交接包沒有存好", ok: "知道了",
         message: `${saved ? "這一集的影片都還在。" : "這一集還在，沒有刪掉。"}\n請把這個畫面截圖傳給開發者。\n錯誤代碼 ${job["代碼"] || "P08"}${job["代碼說明"] ? `（${job["代碼說明"]}）` : ""}` });
     }

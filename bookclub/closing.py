@@ -1415,6 +1415,10 @@ def _video_copy_row(w: Path, kind: str, data: Path | None, video: Path | None = 
             if d.resolve() == me or closed(d) or _moved_out(d):
                 continue
             other = _analysis_video(d)
+            if other is None:   # 分析很早就停的集數沒有分析結果：看逐字稿記的、旁邊同名的那支（不然會把別集要用的複本刪掉）
+                from bookclub import handoff
+
+                other = handoff._early_video(d)
             if other is not None and other.exists() and other.resolve() == target:
                 return None   # 別的專案還要用這支影片
         size = v.stat().st_size

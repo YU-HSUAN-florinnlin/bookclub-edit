@@ -84,7 +84,7 @@ UPLOAD_LINE = "已存成 {}，請上傳到雲端空間。"
 ERR_CODES = {   # 1202-1：全部專案打包、單集打包的失敗代碼（畫面只放代碼，完整錯誤寫進「打包紀錄.txt」）
     "P01": "找不到這一集的工作資料夾", "P02": "這一集的分析紀錄不齊", "P03": "打包的時候這一集的檔案又變了",
     "P04": "存的地方空間不夠", "P05": "寫檔失敗", "P06": "存好之後核對不對",
-    "P07": "打包檔存好了，但這一集清不掉", "P08": "其他沒想到的錯誤"}
+    "P07": "打包檔存好了，但這一集清不掉", "P08": "其他沒想到的錯誤", "P09": "上次清到一半，有些檔放不回去"}
 
 
 class HandoffError(Exception):
@@ -92,6 +92,25 @@ class HandoffError(Exception):
     畫面留在原處顯示紅字，讓人改了再試（宇軒 10-23）。`code`＝全部專案打包用的失敗代碼（P01…，見 ERR_CODES），沒有就是 None。"""
 
     code: str | None = None
+
+
+def pack_os_message(e: OSError, location: str | Path) -> str:
+    """打包時的系統錯誤 → 給老師看的一句。出錯的檔不在存放位置底下（是這一集自己的檔讀不到：沒有權限、被鎖住、不見了）
+    就照實說，不叫人換位置（換了也不會好）；其他照 `closing.os_message`（存放位置滿了、不能寫、拔掉了）。"""
+    import errno
+
+    from bookclub import closing
+
+    fn = getattr(e, "filename", None)
+    if fn and e.errno in (errno.EACCES, errno.EPERM, errno.ENOENT, errno.EIO):
+        try:
+            Path(fn).resolve().relative_to(Path(location).resolve())
+            inside = True
+        except (ValueError, OSError):
+            inside = False
+        if not inside:
+            return "這一集有一個檔案讀不到（沒有權限、被別的程式鎖住或不見了），先不打包，這一集也不會清。換存放位置也不會好。"
+    return closing.os_message(e).replace("再按「繼續」", "再試一次")
 
 
 class HandoffProblem(HandoffError):
@@ -444,14 +463,40 @@ def current_products(workdir: str | Path) -> list[str]:
     return [r for r in prods if (w / r).is_file() and not (w / r).is_symlink()]
 
 
+def final_export(workdir: str | Path) -> tuple[str, int | None] | None:
+    """老師按「輸出成品」做出來的最後那一支（`最終成品_*.mp4`，成品檢查檔的 `輸出成品`）：(相對工作區, 版本號)。
+    沒輸出過、檔案不見了、不在 `輸出/` 裡、是捷徑都回 None。它不一定是目前這一版（可以輸出前一版，也可能已經上傳）。"""
+    from bookclub import closing
+    from bookclub.render import product_parts
+
+    w = Path(workdir)
+    try:
+        rec = closing.last_export(w) or {}
+        rel = str(rec.get("檔案") or "")
+        if not rel or _safe_rel(rel).split("/")[0] != "輸出" or "/" in rel[len("輸出/"):]:
+            return None
+        p = w / rel
+        if not p.is_file() or p.is_symlink():
+            return None
+        n = product_parts(Path(str(rec.get("來源") or "")).name)[0]
+        if n is None and isinstance(rec.get("版本號"), int):
+            n = rec["版本號"]
+        return rel, n
+    except (OSError, ValueError, HandoffError):
+        return None
+
+
 def pack_products(workdir: str | Path) -> list[str]:
-    """快照要帶的成品（相對工作區）：目前這一版（`current_products`）加上同一版的標字版（`成品_v<N>_標字版*.mp4`）。
-    舊版成品不帶。沒有成品回 []。"""
+    """快照要帶的成品（相對工作區）：目前這一版（`current_products`）、老師輸出過的最後那一支最終成品（`final_export`，
+    宇軒 12/4：把現在有的都包進去），加上這兩版的標字版（`成品_v<N>_標字版*.mp4`）。其他舊版成品不帶。沒有成品回 []。"""
     from bookclub.render import product_parts
 
     w = Path(workdir)
     prods = current_products(w)
+    fin = final_export(w)
     nums = {product_parts(Path(r).name)[0] for r in prods}
+    if fin:
+        nums.add(fin[1])
     nums.discard(None)
     out = list(prods)
     outdir = w / "輸出"
@@ -462,7 +507,16 @@ def pack_products(workdir: str | Path) -> list[str]:
             if n in nums and rest.startswith("成品_標字版") and p.suffix.lower() in (".mp4", ".mov", ".m4v", ".mkv") \
                     and p.is_file() and not p.is_symlink() and rel not in out:
                 out.append(rel)
+    if fin and fin[0] not in out:
+        out.append(fin[0])
     return out
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samestat(os.stat(a), os.stat(b))
+    except OSError:
+        return False
 
 
 def analysis_done(workdir: str | Path) -> bool:
@@ -503,9 +557,16 @@ def pack_items(workdir: str | Path, stage: str) -> list[dict]:
                 it["內容"] = data
                 it["原檔"] = (src, (st.st_size, st.st_mtime_ns, st.st_ino))   # 審查 B：寫進包時再核對一次
                 del it["來源"]
+    fin = final_export(w)
     for rel in pack_products(w):
         if rel not in have:
-            items.append({"相對路徑": rel, "來源": w / rel, "成品": True})
+            it = {"相對路徑": rel, "來源": w / rel, "成品": True}
+            if fin and rel == fin[0]:   # 最終成品是成品的硬連結（同一份資料）：只放一份，清單記「同於」，匯入時接回去
+                twin = next((x["相對路徑"] for x in items if x.get("成品") and not x.get("同於")
+                             and _same_file(x["來源"], w / rel)), None)
+                if twin:
+                    it["同於"] = twin
+            items.append(it)
             have.add(rel)
     for p in closing.voice_files(w):
         rel = p.relative_to(w).as_posix()
@@ -534,6 +595,8 @@ def old_products(workdir: str | Path, items: list[dict]) -> list[str]:
 def items_size(items: list[dict]) -> int:
     n = 0
     for it in items:
+        if it.get("同於"):
+            continue   # 跟另一個成品是同一份資料，不另外放進包
         if it.get("內容") is not None:
             n += len(it["內容"])
         else:
@@ -786,7 +849,8 @@ class PackJob:
                 "檔名": name, "錯誤": self.error, "代碼": self.code, "代碼說明": ERR_CODES.get(self.code or ""), "位置顯示": self.display, "大小": self.size,
                 "位置": closing.windows_display(self.dest.parent) if self.dest else None,
                 "說明": UPLOAD_LINE.format(name) if self.state == "已存好" and name else None, "意外": self.unexpected,
-                "已清掉": self.cleaned, "省下位元組": self.saved}
+                "已清掉": self.cleaned, "省下位元組": self.saved,
+                "存好了": bool(self.dest is not None and self.dest.is_file())}   # 打包檔真的在（失敗訊息分「存好了還沒清」與「沒存好」用）
 
     def run(self) -> None:
         import errno
@@ -806,7 +870,7 @@ class PackJob:
         except OSError as e:
             self.unexpected = True
             print(f"⚠️ [交接打包] {type(e).__name__}：{e}")
-            self.state, self.error = "失敗", closing.os_message(e).replace("再按「繼續」", "再試一次")
+            self.state, self.error = "失敗", pack_os_message(e, self.location)
             self.code = "P04" if e.errno == errno.ENOSPC else "P05"
             self.detail = traceback.format_exc()
         except Exception as e:  # noqa: BLE001 — 背景執行緒要把失敗記下來給網頁看
@@ -826,6 +890,7 @@ class PackJob:
         w = self.workdir
         if w.is_symlink() or not w.is_dir():
             raise coded(HandoffError("找不到這一集的工作資料夾。"), "P01")
+        check_not_moved(w)
         if self.clean:
             restore_move_tmp(w)   # 上次清到一半當機：搬走的檔先放回去，這次的快照才帶得到
         items = pack_items(w, self.stage)
@@ -836,6 +901,7 @@ class PackJob:
         tmp = dest.with_name(f".{dest.name}{TMP_SUFFIX}")
         self.dest = dest
         files: list[dict] = []
+        links: list[dict] = []
         self.judged: dict[str, str] = {}
         try:
             with zipfile.ZipFile(tmp, "w", allowZip64=True) as zf:
@@ -843,6 +909,9 @@ class PackJob:
                     if self._cancel.is_set():
                         raise HandoffError("停下來了：這次沒有存，要交接再按一次「交接打包…」。")
                     self.index, self.current = i, it["相對路徑"]
+                    if it.get("同於"):
+                        links.append({"路徑": it["相對路徑"], "同於": it["同於"]})
+                        continue
                     files.append(self._add(zf, it))
                 rec0 = read_record(w)
                 wid = rec0.get("工作區ID") or uuid.uuid4().hex[:12]
@@ -851,7 +920,7 @@ class PackJob:
                             "有成品": any(it.get("成品") for it in items),
                             "電腦": machine_label(), "匯出時間": _now(), "交接編號": uuid.uuid4().hex[:12],
                             "工作區ID": wid, "上一棒交接編號": prev,
-                            "工作區名稱": w.name, "工作區": str(w), "原片": video_info(w), "檔案": files,
+                            "工作區名稱": w.name, "工作區": str(w), "原片": video_info(w), "檔案": files, "硬連結": links,
                             "聲線": voice_prints(),
                             "設定快照": snapshot_counts({n: self._snap_bytes(items, n) for n in SETTING_FILES})}
                 zf.writestr(LIST_NAME, json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8"))
@@ -1004,6 +1073,17 @@ def read_manifest(zip_path: str | Path) -> dict:
         if f["路徑"] in seen:
             raise HandoffError(NOT_PACKAGE)
         seen.add(f["路徑"])
+    links = m.get("硬連結") or []
+    if not isinstance(links, list):
+        raise HandoffError(NOT_PACKAGE)
+    for lk in links:   # 最終成品與成品是同一份資料：只放一份，這裡記「路徑」＝「同於」（匯入時接回去）
+        if not isinstance(lk, dict) or lk.get("同於") not in seen:
+            raise HandoffError(NOT_PACKAGE)
+        lk["路徑"] = _safe_rel(lk.get("路徑"))
+        if lk["路徑"] in seen:
+            raise HandoffError(NOT_PACKAGE)
+        seen.add(lk["路徑"])
+    m["硬連結"] = links
     return m
 
 
@@ -1371,6 +1451,17 @@ def _extract(zip_path: Path, m: dict, staging: Path) -> None:
                 os.fsync(fo.fileno())
             if h.hexdigest() != f["sha256"]:
                 raise HandoffProblem(NOT_READY)
+    from bookclub.fileio import link_or_copy
+
+    for lk in m.get("硬連結") or []:   # 同一份資料的另一個名字：在暫存資料夾裡接好，之後跟其他檔一起搬進去
+        dst = staging / lk["路徑"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        link_or_copy(staging / lk["同於"], dst)
+
+
+def package_paths(m: dict) -> list[str]:
+    """交接包會放進工作區的全部檔（清單上的檔＋接回去的硬連結名字）。"""
+    return [f["路徑"] for f in m["檔案"]] + [lk["路徑"] for lk in m.get("硬連結") or []]
 
 
 def _move_in(src: Path, dst: Path, root: Path) -> None:
@@ -1453,16 +1544,16 @@ def import_into(target: Path, zip_path: Path, m: dict, video: Path, *, existing:
             backup_rel = f"{BACKUP_DIR}/{backup_dir_name()}"
             bdir = target / backup_rel
             # 這台的紀錄全部備份；包裡要放進來的位置原本有檔的（成品、生成聲音⋯）也一起備份，失敗時才回得去
-            olds = {rel for rel, _fp in record_files(target)} | {f["路徑"] for f in m["檔案"]}
+            olds = {rel for rel, _fp in record_files(target)} | set(package_paths(m))
             for rel in sorted(olds):
                 fp = target / rel
                 if fp.is_symlink() or not fp.is_file():
                     continue
                 _move_in(fp, bdir / rel, target)
                 moved.append(rel)
-        for f in m["檔案"]:
-            _move_in(staging / f["路徑"], target / f["路徑"], target)
-            placed.append(f["路徑"])
+        for rel in package_paths(m):
+            _move_in(staging / rel, target / rel, target)
+            placed.append(rel)
         _rewrite_video(target, Path(video))
         _log_history(target, m)
         rec = read_record(target)
@@ -1473,8 +1564,10 @@ def import_into(target: Path, zip_path: Path, m: dict, video: Path, *, existing:
         if m.get("工作區ID"):
             rec["工作區ID"] = m["工作區ID"]
         rec.pop("已交出去", None)
-        rec.pop(MOVED_KEY, None)   # 影片與紀錄換回來了：不再是「已移出」
+        was_moved = rec.pop(MOVED_KEY, None) is not None   # 影片與紀錄換回來了：不再是「已移出」
         _write_record(target, rec)
+        if was_moved:   # 清到一半被關掉留下的暫存：裡面的檔都在包裡了，不留（不然之後打包會被當成「上次沒清完」）
+            shutil.rmtree(target / MOVE_DIR, ignore_errors=True)
     except BaseException:
         # 審查 S1：換到一半失敗——包裡搬進來的全部拿掉、備份搬回原位，這台回到匯入前的樣子
         for rel in placed:
@@ -1563,20 +1656,49 @@ def moved_label(kind: str | None = None) -> str:
     return "已移出 Ubuntu" if (kind or fileio.platform_kind()) == "wsl" else "已移出工具資料夾"
 
 
+def check_not_moved(w: Path) -> None:
+    """已移出的集數（影片與暫存已清掉、成品在上一個包裡）不能再打包：新包會沒有成品，「已移出」還會改指新包。"""
+    if moved_out(w):
+        raise HandoffError("這一集已經打包、清掉了；要再看，請按「匯入交接包…」並選原片。")
+
+
+def _rebuildable(rel: str) -> bool:
+    """可以重抽、重切的檔（音軌、播放用快取、生成用的快取 json、比對用聲音）：原位已經有新的，暫存裡那份直接丟掉。"""
+    from bookclub import closing
+
+    verdict, cat = closing.classify(rel)
+    return verdict == "清" and (cat in (closing.CAT_TMP, closing.CAT_AB)
+                               or (cat == closing.CAT_GEN and Path(rel).name in closing.CACHE_JSON))
+
+
 def restore_move_tmp(w: Path) -> None:
-    """清到一半當機（搬進 `.移出清理中/` 之後、還沒記「已移出」）：把搬走的檔放回原位。原位已經有別的檔、或放不回去，就停下來
-    （不刪、不蓋），請人看一下；放完才把空的暫存資料夾拿掉。"""
+    """清到一半當機（搬進 `.移出清理中/` 之後）：
+    ①已經記了「已移出」＝搬完了、只是沒刪暫存：直接刪（裡面的都在包裡）。
+    ②還沒記：把搬走的檔放回原位。原位已經有新的、可以重建的檔（重抽的音軌、重切的試聽檔）→ 丟掉暫存那份；
+    原位有別的檔且是成品、生成聲音這類不能重建的 → 停下來（不刪、不蓋，P09）；放完才把空的暫存資料夾拿掉。"""
     tmp = Path(w) / MOVE_DIR
     if tmp.is_symlink():
         raise coded(HandoffProblem(f"工作資料夾裡有一個奇怪的捷徑（{MOVE_DIR}），沒有清。"), "P07")
     if not tmp.exists():
+        return
+    if moved_out(w):
+        shutil.rmtree(tmp, ignore_errors=True)
         return
     left = False
     for root, dirs, files in os.walk(tmp, followlinks=False):
         for f in files:
             src = Path(root) / f
             dst = Path(w) / src.relative_to(tmp)
-            if src.is_symlink() or dst.exists() or dst.is_symlink():
+            if src.is_symlink():
+                left = True
+                continue
+            if dst.exists() or dst.is_symlink():
+                try:
+                    if _rebuildable(dst.relative_to(w).as_posix()):
+                        src.unlink()
+                        continue
+                except OSError:
+                    pass
                 left = True
                 continue
             try:
@@ -1585,8 +1707,16 @@ def restore_move_tmp(w: Path) -> None:
             except OSError:
                 left = True
     if left:
-        raise coded(HandoffProblem(f"上次沒清完，有些檔放不回去（在 {MOVE_DIR}/ 裡），先不清。請將錯誤訊息通知開發者。"), "P07")
+        raise coded(HandoffProblem(f"上次清到一半，有些成品或聲音檔放不回原位（在 {MOVE_DIR}/ 裡），先不清、也不打包。"), "P09")
     shutil.rmtree(tmp, ignore_errors=True)
+
+
+def tmp_bytes(w: Path) -> int:
+    """上次清到一半留在 `.移出清理中/` 的檔（打包時會先放回去）的大小。"""
+    tmp = Path(w) / MOVE_DIR
+    if not tmp.is_dir() or tmp.is_symlink():
+        return 0
+    return sum(f.stat().st_size for f in tmp.rglob("*") if f.is_file() and not f.is_symlink())
 
 
 def move_out_plan(workdir: str | Path, *, kind: str | None = None, data: Path | None = None,
@@ -1660,6 +1790,7 @@ def move_out(workdir: str | Path, entry: dict, *, kind: str | None = None, data:
     moved: list[tuple[Path, Path]] = []
     later: list[dict] = []
     saved = 0
+    seen_ino: set[tuple[int, int]] = set()   # 硬連結（成品與最終成品）只算一次
     parents: set[Path] = set()
     try:
         for row in plan["檔案"]:
@@ -1677,12 +1808,20 @@ def move_out(workdir: str | Path, entry: dict, *, kind: str | None = None, data:
                 continue
             dst = tmp / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
+            st = os.lstat(src)
             os.rename(src, dst)
             moved.append((src, dst))
             parents.add(src.parent)
-            saved += int(row["大小"])
+            if (st.st_dev, st.st_ino) not in seen_ino:
+                seen_ino.add((st.st_dev, st.st_ino))
+                saved += int(row["大小"])
         closing._prune_empty(parents, w)
-        shutil.rmtree(tmp)
+        # 先記「已移出」（指向打包檔）再刪暫存：中間當機，成品也有紀錄指著；下次看到暫存資料夾又已經移出，就直接刪
+        rec = read_record(w)
+        rec[MOVED_KEY] = {"時間": _now(), "位置顯示": entry.get("位置顯示"), "檔名": entry.get("檔名"), "路徑": entry.get("路徑"),
+                          "哪一段": entry.get("哪一段"), "交接編號": entry.get("交接編號"), "省下位元組": saved,
+                          "原片複本": False}
+        _write_record(w, rec)
     except OSError as e:
         for src, dst in reversed(moved):   # 搬到一半出錯：搬回原位，這一集回到清之前的樣子
             try:
@@ -1693,17 +1832,17 @@ def move_out(workdir: str | Path, entry: dict, *, kind: str | None = None, data:
                 print(f"⚠️ [打包後清掉] 搬不回去：{dst}")
         shutil.rmtree(tmp, ignore_errors=True)
         raise coded(HandoffProblem(f"清的時候出了問題（{closing.os_message(e)}），這一集沒有清完。"), "P07") from e
+    shutil.rmtree(tmp, ignore_errors=True)   # 已經記了已移出：刪不掉也不回頭（留著的暫存下次看到會直接刪）
     copy_done = False
     for row in later:
         if closing._outside_ok(row, cl):   # 刪之前再比一次位置、種類、大小
             Path(row["路徑"]).unlink()
             saved += int(row["大小"])
             copy_done = True
-    rec = read_record(w)
-    rec[MOVED_KEY] = {"時間": _now(), "位置顯示": entry.get("位置顯示"), "檔名": entry.get("檔名"), "路徑": entry.get("路徑"),
-                      "哪一段": entry.get("哪一段"), "交接編號": entry.get("交接編號"), "省下位元組": saved,
-                      "原片複本": copy_done}
-    _write_record(w, rec)
+    if copy_done:
+        rec = read_record(w)
+        rec[MOVED_KEY] = {**rec[MOVED_KEY], "省下位元組": saved, "原片複本": True}
+        _write_record(w, rec)
     return {"省下位元組": saved, "原片複本": copy_done}
 
 
@@ -1841,7 +1980,7 @@ def episode_plan(workdir: str | Path) -> dict:
         return {**base, "原因": SKIP_HANDED, "略過碼": "已交出去"}
     if not analysis_done(w):
         return {**base, "原因": SKIP_UNFINISHED, "略過碼": "未分析完"}
-    if current_products(w):
+    if pack_products(w):
         return {**base, "打包": True, "段": STAGE5, "種類": "有成品"}
     return {**base, "打包": True, "段": STAGE3, "種類": "只有紀錄"}
 
@@ -1854,9 +1993,7 @@ def batch_plan(dirs: list[Path], *, with_size: bool = True) -> list[dict]:
         if ep["打包"] and with_size:
             try:
                 ep["大小"] = items_size(pack_items(d, ep["段"]))
-                tmp = Path(d) / MOVE_DIR   # 上次清到一半留下的：打包時會先放回去，大小也要算進去
-                if tmp.is_dir() and not tmp.is_symlink():
-                    ep["大小"] += sum(f.stat().st_size for f in tmp.rglob("*") if f.is_file() and not f.is_symlink())
+                ep["大小"] += tmp_bytes(d)   # 上次清到一半留下的：打包時會先放回去，大小也要算進去
             except (HandoffError, OSError, ValueError) as e:
                 ep.update({"打包": False, "原因": "這一集的紀錄讀不出來", "略過碼": "讀不到", "段": None, "種類": None})
                 print(f"⚠️ [全部專案打包] {Path(d).name} 算不出大小：{type(e).__name__}：{e}")
