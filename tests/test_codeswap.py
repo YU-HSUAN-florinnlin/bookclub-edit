@@ -80,7 +80,8 @@ def test_plan_lists_codes_with_suggestions():
     rows = {r["舊"].lower(): r for r in codeswap.plan(w)["英文代號"]}
     assert {"emma", "joan", "rose", "amy", "tom"} <= set(rows), rows
     assert rows["emma"]["建議"] == "艾瑪" and rows["rose"]["建議"] == "蘿絲" and rows["tom"]["建議"] == "湯姆"
-    assert rows["joan"]["建議"] is None and rows["amy"]["建議"] is None   # 舊名單沒有對應，要人選
+    assert rows["joan"]["建議"] is None   # 舊名單沒有對應，要人選
+    assert rows["amy"]["建議"] == "艾咪"   # 12-04 #326：新增兩字名單 Amy 對得上舊英文代號
     assert rows["emma"]["要念的文字"] >= 4 and rows["emma"]["存代號的地方"] >= 3
 
 
@@ -204,6 +205,19 @@ def test_english_words_in_spoken_text_are_look_rows_not_blockers():
     look = [r for r in fc["請看一眼"] if r["key"].startswith("英文:")]
     assert look and all("建議改成中文" in r["說明"] for r in look)
     assert not [r for r in fc["一定要處理"] if r["key"].startswith("英文:")]
+
+
+def test_new_english_code_names_are_not_leftover_codes():
+    """12-04 #326 審查：新增的 Mary、John 等不是舊選單上的代號；老師文字裡有「Mary Oliver」「John」不列成一定要處理、
+    `codes convert` 也不建議換。舊選單上的（Amy）照舊要處理，建議仍對得上新名單。"""
+    w = _fresh()   # 假名冊本來就有 Amy、Tom 兩個舊代號
+    wd.write_json(review.review_path(w), {"重疊": {"O1": {"老師文字": "今天讀 Mary Oliver 的詩，還有 John 和 Sophie 寫的那本"}}})
+    assert codeswap.leftover_texts(w) == []
+    assert {r["舊"] for r in codeswap.plan(w)["英文代號"]} == {"Amy", "Tom"}   # 新增的英文沒有跟著列出來
+    wd.write_json(review.review_path(w), {"重疊": {"O1": {"老師文字": "今天讀 Mary Oliver 的詩，Amy 也來了"}}})
+    assert codeswap.leftover_texts(w), "舊選單上的 Amy 照舊要處理"
+    rows = {r["舊"]: (r["建議"], r["要念的文字"]) for r in codeswap.plan(w)["英文代號"]}
+    assert rows["Amy"] == ("艾咪", 1) and "Mary" not in rows, rows
 
 
 if __name__ == "__main__":

@@ -71,7 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     people_parser = run_sub.add_parser("people", help="找出這一集提到的所有人名（Claude 看整支逐字稿，名冊上沒有的也列出來）")
     people_parser.add_argument("workdir", help="工作區路徑（要先跑過 run analyze）")
-    people_parser.add_argument("--force", action="store_true", help="已經有結果也重跑")
+    people_parser.add_argument("--force", action="store_true", help="已經有結果也重跑（性別也重新判斷）")
+    people_parser.add_argument("--genders", action="store_true", help="只替人名清單裡還沒有性別的名字補上性別（舊工作區用）；加 --force 全部重判")
 
     cuts_parser = run_sub.add_parser("cuts", help="建議刪除段落（開頭空白、結尾道別、念聊天區留言、小組討論前後、技術問題）")
     cuts_parser.add_argument("workdir", help="工作區路徑（要先轉好文字）")
@@ -345,6 +346,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.run_command == "people":
             from bookclub import personnames
 
+            if args.genders:
+                r = personnames.fill_genders(args.workdir, force=args.force)
+                return 1 if r["失敗"] else 0
             personnames.find_people(args.workdir, force=args.force)
             return 0
         if args.run_command == "cuts":

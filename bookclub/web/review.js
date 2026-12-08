@@ -108,9 +108,11 @@ async function renderReview() {
   contentEl.innerHTML = "<p>載入中…</p>";
   rv.data = rvWithRestored(await apiGet("/api/review"));
   // 10-07：進第 3 步時 ③ 名冊上的人自動配一次代號（後端記旗標，只做一次；GET 不寫檔，所以放在這裡 POST）
+  let initial = null;   // 1204-1（#326）：第一次自動配的回應（有留白要在畫面畫好之後列出來）
   if (!rv.data["代號開始前已配"] && !rv.data["AI執行中"] && !(typeof wsClosed === "function" && wsClosed())) {   // 1015-8：已結案不配
     try {
       const r = await apiPost("/api/codes/initial", {});
+      initial = r;
       if (r["③"]) rv.data = rvWithRestored(await apiGet("/api/review"));
     } catch (e) { /* 配不成不擋第 3 步，「幫還沒代號的自動配」照樣能按 */ }
   }
@@ -230,6 +232,7 @@ async function renderReview() {
   rvRenderAll();
   rvStartTimeTracking();
   rvRenderGoNote();
+  if (initial) rvInitialBlankShow(initial);
   if (go) {
     if (go.key && rvItem(go.key)) { rvSelect(go.key); if (go.openMore && !rv.open) rvToggleMore(); }
     else if (go.edit) rvSeek(Math.max(0, go.edit.start - 2));
@@ -331,7 +334,7 @@ function rvRenderCodeMap() {
   const stuNo = (n) => n.replace(/^學員(\d+)$/, "學員 $1");
   const body = rows.length ? rows.map((r) => `<tr>
       <td><b>${esc(r["本名"])}</b></td>
-      <td>${r["代號"] ? `<b>${esc(r["代號"])}</b>` : '<span class="rv-warnline">還沒代號</span>'}${r["自動配未改過"] ? ' <span class="rv-tag" title="程式自動配的，人還沒改過">自動配</span>' : ""}</td>
+      <td>${r["代號"] ? `<b>${esc(r["代號"])}</b>` : '<span class="rv-warnline">還沒代號</span>'}${r["自動配未改過"] ? " " + rvAutoTag(r["自動配依據"] || (rv.data["自動配依據"] || {})[r["本名"]], "程式自動配的，人還沒改過") : ""}</td>
       <td>${esc((r["學員"] || []).map(stuNo).join("、") || "—")}</td>
       <td class="rv-cm-src">${esc(r["來源"] || "—")}${r["性別"] ? `・${esc(r["性別"])}（${esc(r["性別依據"] || "")}）` : ""}</td></tr>`).join("")
     : '<tr><td colspan="4" class="rv-meta">還沒有人有代號：先在「開始前 4 件事」② 選學員是誰。</td></tr>';
@@ -1130,8 +1133,9 @@ function rvPrepPeopleHtml() {
         <button class="primary small" id="rv-splitgo" data-person="${esc(n)}">改成新的一位學員</button>
         <button class="ghost small" id="rv-toteacher" data-person="${esc(n)}">勾的改成老師</button>
         <button class="ghost small" id="rv-splitcancel">取消</button></div>` : "";
+    const voiceMismatch = (rv.data["聲線性別不一致"] || {})[n];   // 1204-1（#326）：代號性別跟聲線性別不同，只提示、不改聲線
     return `<li class="rv-person">
-      <div class="nm"><i class="dot" style="background:${rvStuColor(n)}"></i><b>${esc(n)}</b><span class="rv-meta">${esc(rvFmt(p["秒數"]))}，${p["段數"]} 段</span></div>
+      <div class="nm"><i class="dot" style="background:${rvStuColor(n)}"></i><b>${esc(n)}</b><span class="rv-meta">${esc(rvFmt(p["秒數"]))}，${p["段數"]} 段</span></div>${voiceMismatch ? `<p class="rv-meta rv-voicemismatch">提示：${esc(voiceMismatch)}（聲線照聲音配，要換自己改）</p>` : ""}${rvBlankLine(n, p["本名"])}
       <div class="ctl">
         <button class="ghost small rv-sample" data-person="${esc(n)}">試聽</button>
         <label>本名 <select class="rv-real" data-person="${esc(n)}">${realOpts}</select></label>
@@ -1153,7 +1157,7 @@ function rvPrepPeopleHtml() {
     const auto = cur && (rv.data["代號自動配未改過"] || {})[r] === cur;   // 10-07：選了本名當場自動配的（算決定好，人一改就拿掉標示）
     return `<li class="rv-person"><div class="nm"><b>${esc(r)}</b><span class="rv-meta">${esc(who)}${notInRoster ? "・名冊上沒有，選了代號會加進名冊" : ""}</span></div>
       <div class="ctl"><label>代號 <select class="rv-namecode" data-real="${esc(r)}">${opts}</select></label>
-        ${auto ? `<span class="rv-tag" title="程式自動配的，不用改就不用動">自動配</span>` : ""}
+        ${auto ? rvAutoTag((rv.data["自動配依據"] || {})[r], "程式自動配的，不用改就不用動") : ""}
 </div></li>`;
   }).join("") : `<li class="rv-meta">左邊選了本名之後，這裡會列出來。</li>`;
   // 10-16 #225 宇軒：上面那一大段說明收進兩欄標題旁的問號
@@ -1218,12 +1222,120 @@ function rvEnglishCodesHtml() {
 // 10-16 #235 審查：② 叫「代號」，③ 叫「英文名」（③ 畫面一個概念一種說法）
 const rvWord = () => (rv.prepOpen && rv.prepTab === "名字" ? "英文名" : "代號");
 
-function rvAutoHtml() {
+// 1204-1（#326）：自動配的標籤後面寫依據（名冊／聲音／AI 推測）；舊資料沒有依據就只寫「自動配」
+function rvAutoTag(basis, title) {
+  return `<span class="rv-tag" title="${esc(title)}">自動配${basis ? `・${esc(basis)}` : ""}</span>`;
+}
+
+// 1204-1（#326）：後端回的留白／保留原因是固定幾種字串，畫面一律轉成白話（自動配結果視窗與重新檢查共用）
+const RV_WHY = {
+  "沒依據": "性別沒有依據",
+  "兩邊判斷不一樣": "聲音跟 AI 推測不一樣",
+  "女名用完": "女名用完了",
+  "男名用完": "男名用完了",
+  "這個代號有人手動用了": "這個英文名有人手動用了",
+  "代號還有別人在用": "這個英文名還有別人在用",
+};
+const rvWhy = (raw) => RV_WHY[raw] || raw || "性別沒有依據";
+
+// 意外的錯誤（伺服器標 `意外`）句尾補「請將錯誤訊息通知開發者。」（專案規格〈錯誤與成功訊息的呈現〉）
+function rvErrMsg(e) {
+  const m = String((e && e.message) || e || "");
+  return e && e.data && e.data["意外"] && !/請將錯誤訊息通知開發者。\s*$/.test(m) ? `${m}請將錯誤訊息通知開發者。` : m;
+}
+
+// 1204-1（#326）：「幫還沒代號的自動配」的結果。有沒配到的（性別沒依據、女名或男名用完）用要按「知道了」的視窗一個一個列；
+// 全配好用會自己消失的通知。②③ 的按鈕與第 4 步的按鈕共用
+function rvAutoResultShow(r, w) {
+  w = w || rvWord();
+  const msg = `配好了：② ${r["②"]} 位、③ ${r["③"]} 個。`;
+  const blank = r["留白"] || [];
+  if (!blank.length && !r["代號不夠"]) { uiToast(`${msg}不喜歡的直接改。`); return; }
+  const why = r["留白原因"] || {};
+  const lines = blank.map((n) => `• ${n}：${why[n] ? rvWhy(why[n]) : "性別沒有依據，或名單用完了"}`);
+  const out = [msg];
+  if (lines.length) out.push(`還沒配到的 ${blank.length} 位：`, ...lines);
+  const used = ["女名", "男名"].filter((g) => Object.values(why).some((v) => String(v).includes(`${g}用完`)));
+  if (used.length) out.push(`${used.join("、")}用完了，不會拿另一種性別的名字湊。`);
+  else if (r["代號不夠"] && !lines.length) out.push(`名單上的${w}不夠用。`);
+  out.push(`這幾位目前沒有${w}，請自己選一個（或自己打）。`);
+  return uiAlert({ title: lines.length ? `有 ${blank.length} 位沒配到${w}` : `${w}不夠用`, message: out.join("\n"), ok: "知道了" });
+}
+
+// 1204-1（#326）：第一次自動配（POST /api/codes/initial）沒配到的人。後端只在真的配的那一次回 `留白`，所以不會每次開第 3 步都跳
+function rvInitialBlankShow(r) {
+  const blank = r["留白"] || [];
+  if (!blank.length) return;
+  const why = r["留白原因"] || {};
+  return uiAlert({ title: `有 ${blank.length} 位沒配到英文名`, ok: "知道了",
+    message: ["自動配英文名時，這幾位沒有配到：", ...blank.map((n) => `• ${n}：${rvWhy(why[n])}`),
+      "請到「開始前 4 件事」③ 自己選一個（或自己打）。"].join("\n") });
+}
+
+// ② 選了本名卻配不到代號的原因（只記在畫面上，重新整理就沒了）：那一位還是這個本名、這個本名還沒代號時才顯示
+const rvStuKey = (person) => `${rv.data.workdir || ""}\n${person}`;
+function rvBlankLine(person, real) {
+  const b = (rv.blankWhy || {})[rvStuKey(person)];
+  if (!b || b.real !== real || (rv.data["這一集代號"] || {})[real]) return "";
+  return `<p class="rv-meta rv-blankwhy">沒有自動配代號：${esc(rvWhy(b.why))}</p>`;
+}
+
+function rvAutoHtml(opts) {
   // 09-29：名冊拿掉代號欄後，每一集要自己選代號；還沒選的一鍵配（10-07：依性別、不撞名，之後可以改）
   const lack = rv.data["還沒代號"] || [];
   const w = rvWord();
   return `<div class="rv-actions">${lack.length ? `<span class="rv-warnline">還有 ${lack.length} 個名字這一集沒有${w}</span>` : ""}
-    <button class="ghost small" id="rv-autocode">幫還沒${w}的自動配</button></div>`;
+    <button class="ghost small" id="rv-autocode">幫還沒${w}的自動配</button>${opts && opts.recheck
+      ? ` <button class="ghost small" id="rv-recheck" data-tip="舊的集數：把自動配的英文名依性別重新檢查，性別相反的才換；你自己改過的不動">依性別重新檢查英文名</button>` : ""}</div>`;
+}
+
+// 1204-1（#326）：「依性別重新檢查英文名」（只在 ③，所以一律叫英文名）的預覽視窗內容（r＝POST /api/codes/recheck 套用:false 的回應）
+function rvRecheckKeepLines(keep) {
+  return keep.map((x) => `• ${x["本名"]}（${x["代號"]}）：${rvWhy(x["原因"])}`);
+}
+// 上下文是逐字稿片段：只放畫面（uiParas 用 textContent），不寫進檔案或紀錄。片段裡的換行壓成空格，免得被拆成別的項目
+const rvContextLines = (label, list) => (list || []).slice(0, 3).map((t) => `　　${label}：…${String(t).replace(/\s+/g, " ")}…`);
+// 12-08 宇軒：視窗只放「誰換成什麼、要不要自己看、誰不換」；句子與依據收在「看句子」裡
+function rvRecheckMessage(r) {
+  const list = r["清單"] || [];
+  const out = list.map((x) => `• ${x["本名"]}：${x["舊"]} → ${x["新"]}`);
+  const look = list.reduce((n, x) => n + Math.max(x["要再看格數"] || 0, x["不換格數"] || 0), 0);
+  if (look) out.push(`有 ${look} 段要你自己看，換完會在「逐筆確認」標出來。`);
+  const keep = r["保留"] || [];
+  if (keep.length) out.push("這幾位不換：", ...rvRecheckKeepLines(keep));
+  if (r["補性別失敗"]) out.push("性別補問失敗，沒補到的人會列在不換。");
+  out.push("換之前會自動備份。");
+  return out.join("\n");
+}
+function rvRecheckDetail(r) {
+  return (r["清單"] || []).map((x) => [`${x["本名"]}（${x["性別"]}名・${x["依據"]}）`,
+    ...rvContextLines("會換", x["上下文"]), ...rvContextLines("不自動換", x["不換的上下文"])].join("\n")).join("\n");
+}
+
+// 按鈕流程：預覽 → 確認 → 套用。預覽與套用不一致（回 變了）就用最新預覽再問一次，不當錯誤
+async function rvRecheckRun() {
+  let pre = await apiPost("/api/codes/recheck", { "套用": false }, { quiet: true });
+  for (;;) {
+    const list = pre["清單"] || [], keep = pre["保留"] || [];
+    if (!list.length) {
+      if (keep.length) await uiAlert({ title: "沒有需要換的", ok: "知道了", message: ["沒有英文名需要換；這幾位沒有可以換的依據，照原本的英文名保留：", ...rvRecheckKeepLines(keep),
+        ...(pre["補性別失敗"] ? ["", "性別補問失敗，沒補到的人會列在這裡。"] : [])].join("\n") });
+      else uiToast("沒有需要換的。");
+      return false;
+    }
+    if (!(await uiConfirm({ title: `要換 ${list.length} 位的英文名嗎？`, ok: "照這樣換", cancel: "先不要", message: rvRecheckMessage(pre), more: { summary: "看句子", message: rvRecheckDetail(pre) } }))) return false;
+    const r = await apiPost("/api/codes/recheck", { "套用": true, "清單": list.map((x) => ({ "本名": x["本名"], "舊": x["舊"], "新": x["新"] })) }, { quiet: true });
+    if (r["變了"]) { pre = r; continue; }   // 這段時間資料變了：用最新的預覽重新確認
+    // 後端一個欄位一筆，同一張卡只算一筆；沒有回 `要再看` 就不寫「已標」
+    const again = new Set((r["要再看"] || []).map((x, i) => x["卡片"] || x["id"] || `#${i}`)).size;
+    const head = `換好了：${r["已換"]} 位。${r["備份"] ? `備份在工作區的 ${r["備份"]}` : ""}`;
+    const extra = [];
+    if (r["警告"]) extra.push(String(r["警告"]));
+    if (again) extra.push(`有 ${again} 筆請你到第 3 步「逐筆確認」看一下，卡片上有「請再看一次」的提醒：有的沒有自動換，有的換好了但找不到原本的句子可以核對。`);
+    if (extra.length) await uiAlert({ title: "換好了，有幾件事要看", message: [head, ...extra].join("\n"), ok: "知道了" });
+    else uiToast(head);
+    return true;
+  }
 }
 
 // 10-07：手動選到跟名字撞的代號（名冊上有人、或這一集被叫到的人叫這個名字）→ 先問一次
@@ -1306,11 +1418,12 @@ function rvNameRowHtml(u) {
   const confirmBtn = !u["已決定"] && u["做法"] && (u["做法"] !== "換成代號" || u["代號"])
     ? `<button class="ghost small rv-unok" data-name="${esc(u["名字"])}" data-how="${esc(u["做法"])}" data-code="${esc(u["代號"] || "")}" ${saving ? "disabled" : ""}>照建議確認</button>` : "";
   const state = saving ? '<span class="rv-meta rv-saving">存檔中…</span>'
-    : u["已決定"] ? (u["自動配"] ? '<span class="rv-tag" title="程式自動配的，不用改就不用動">自動配</span>' : "")
+    : u["已決定"] ? (u["自動配"] ? rvAutoTag(u["自動配依據"], "程式自動配的，不用改就不用動") : "")
     : u["做法"] ? `<span class="rv-meta">（建議，還沒確認）</span>${confirmBtn}` : '<span class="rv-warnline">還沒決定</span>';
   return `<li class="rv-person" data-unname="${esc(u["名字"])}"><div class="nm"><b>${esc(u["名字"])}</b><span class="rv-meta">${who(u)}・${cntOf(u)}（老師 ${u["老師說"]}、學員 ${u["學員說"]}）${rvSimilarNames(u)}</span></div>
       <div class="ctl"><button class="ghost small rv-segplay" data-t="${u["第一次"]}">試聽第一次出現</button>
         <select class="rv-unpick" data-name="${esc(u["名字"])}" data-cur="${esc(rvNamePickValue(u))}" aria-label="${esc(u["名字"])}要怎麼換" ${saving ? "disabled" : ""}>${rvNamePickOpts(u)}</select>
+        ${!u["名冊上的人"] && u["是誰"] !== "名冊上的人" && (u["AI 推測性別"] === "男" || u["AI 推測性別"] === "女") ? `<span class="rv-meta rv-aigender">AI 推測：${u["AI 推測性別"]}</span>` : ""}
         ${state}</div>
       ${u["名冊上的人照原聲"] ? '<p class="rv-meta rv-ownwarn">照原聲留著，第 5 步「需留意」會列出來</p>' : ""}${u["照樣換成英文名"] ? `<p class="rv-meta rv-ownwarn">這位這一集有英文名，照樣換成 ${esc(u["照樣換成英文名"])}</p>` : ""}${u["名冊現在有"] ? '<p class="rv-meta">選的時候名冊還沒有，現在有了；這一集照原聲留著</p>' : ""}${u["說明"] ? `<p class="rv-meta">${esc(u["說明"])}</p>` : ""}</li>`;
 }
@@ -1345,7 +1458,7 @@ function rvPrepNamesHtml() {
   // 10-02 第七批（A3）：Claude 那一步沒跑成功，名冊上沒有的名字這裡看不到
   const peopleWarn = rv.data["人名清單沒跑成功"] ? `<p class="rv-warnline" id="rvPeopleMissing">人名清單沒跑成功（第 1 步用 Claude 找這一集提到的人名）：名冊上沒有的名字這裡看不到，成品可能照原聲念出來。到第 1 步按「重新分析（做完的會跳過）」，或命令列 bookclub run people &lt;工作區&gt;；跑成功之前 ③ 不能標完成。</p>` : "";
   if (!all.length) return peopleWarn || `<p class="rv-meta">這一集沒有找到被提到的人名（第 1 步人名清單還沒跑，或真的沒有）。</p>`;
-  return `${peopleWarn}${rvDupHtml()}${rvAutoHtml()}<div class="rv-meta">每個名字選一項：<ul class="rv-bullets">
+  return `${peopleWarn}${rvDupHtml()}${rvAutoHtml({ recheck: true })}<div class="rv-meta">每個名字選一項：<ul class="rv-bullets">
     <li>是 ② 的學員（轉錯字、暱稱）→「同一人：…」</li>
     <li>其他人（家人朋友、沒登記的人）→ 挑一個英文名</li>
     <li>書中人物、公眾人物 →「不用處理」（照原聲留著）</li>
@@ -1532,6 +1645,9 @@ function rvBindPrep(root) {
     if (el.value === tname && !(await uiConfirm({ title: `${el.dataset.person} 其實是${tname}？`, danger: true, ok: `全部改成${tname}`, cancel: "先不要",
       message: `這一位的段落會全部改成${tname}（不重念），並補找裡面老師提到的名字。\n只有幾段是${tname}的話，改用下面「其他」→「拆開／有幾段其實是老師」。${rvLooseNote((t) => t["說話者"] === el.dataset.person)}` }))) { el.value = ""; return; }
     const res = await apiPost("/api/turns/realname", { "學員": el.dataset.person, "本名": el.value || null });
+    rv.blankWhy = rv.blankWhy || {};
+    if (res["留白原因"]) rv.blankWhy[rvStuKey(el.dataset.person)] = { real: res["本名"], why: res["留白原因"] };
+    else delete rv.blankWhy[rvStuKey(el.dataset.person)];
     if (res["補找到的老師名字"]) uiToast(`補找到 ${res["補找到的老師名字"]} 個老師提到的名字，已經加進清單。`);
     await reload();
   }));
@@ -1584,12 +1700,18 @@ function rvBindPrep(root) {
   if (auto) auto.addEventListener("click", async () => {
     try {
       const r = await apiPost("/api/codes/auto", {});
-      // 1022-2（#264）：代號不夠時要人自己打，不能只靠會消失的通知 → 用要按「知道了」的視窗
-      const msg = `配好了：② ${r["②"]} 位、③ ${r["③"]} 個。`;
-      if (r["代號不夠"]) uiAlert({ title: "代號不夠用", message: `${msg}\n名單上的${rvWord()}不夠用，剩下的請自己打一個。` });
-      else uiToast(`${msg}不喜歡的直接改。`);
-    } catch (e) { uiErrorAlert({ title: "沒有配成", message: e.message || String(e) }); }
+      await rvAutoResultShow(r);   // 1022-2（#264）、1204-1（#326）：沒配到的要人自己處理，用要按「知道了」的視窗列出來
+    } catch (e) { uiErrorAlert({ title: "沒有配成", message: rvErrMsg(e) }); }
     await reload();
+  });
+  const recheck = root.querySelector("#rv-recheck");
+  if (recheck) recheck.addEventListener("click", async () => {   // 1204-1（#326）：先預覽、確認才套用
+    const label = recheck.textContent;
+    recheck.disabled = true; recheck.textContent = "檢查中…";   // 舊集數第一次要補問性別，可能等數十秒
+    try {
+      if (await rvRecheckRun()) await reload();
+    } catch (e) { uiErrorAlert({ title: "沒有換成", message: rvErrMsg(e) }); }
+    finally { recheck.disabled = false; recheck.textContent = label; }
   });
   root.querySelectorAll(".rv-code").forEach((el) => el.addEventListener("change", async () => {
     await apiPost("/api/turns/person", { "學員": el.dataset.person, "代號": el.value || null }); await reload();

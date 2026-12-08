@@ -113,7 +113,7 @@ function makeEnv(files, setup) {
   };
   function uniq(list) { return [...new Set(list)]; }
 
-  const uiText = (o) => (o && typeof o === "object" ? [o.title, o.message].filter(Boolean).join("\n") : String(o));
+  const uiText = (o) => (o && typeof o === "object" ? [o.title, o.message, o.more && o.more.message].filter(Boolean).join("\n") : String(o));
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const ctx = {

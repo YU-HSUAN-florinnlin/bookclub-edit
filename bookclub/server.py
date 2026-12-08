@@ -2348,6 +2348,8 @@ class Handler(BaseHTTPRequestHandler):
     def _post_with_undo(self, path: str, body: dict) -> None:
         self._undo_pending = None
         step3 = path.startswith(STEP3_WRITES) and path not in STEP3_WRITES_OK
+        if path == "/api/codes/recheck" and not (isinstance(body, dict) and body.get("套用") is True):
+            step3 = False   # 12-04 #326：預覽可能要問 Claude 數十秒，不能拿著鎖讓第 3 步其他存檔排隊
         self._undo_path = path if step3 and path != "/api/review/undo" else None
         self._settle = step3
         if not (step3 or path == "/api/names/mark"):
@@ -2541,6 +2543,13 @@ class Handler(BaseHTTPRequestHandler):
             from bookclub import epcodes
 
             self._send_json(200, epcodes.auto_assign(server.workdir))
+        elif path == "/api/codes/recheck":   # 12-04 #326：舊集數依性別重新檢查代號（body：{"套用": false｜true}，先預覽再套用）
+            from bookclub import codefix
+
+            expected = body.get("清單")   # 套用時帶預覽的清單 [{本名, 舊, 新}]：重新規劃後不同就不套用（回「變了」）；沒帶＝舊呼叫
+            if expected is not None and not (isinstance(expected, list) and all(isinstance(x, dict) for x in expected)):
+                raise Unexpected("清單格式不對")
+            self._send_json(200, codefix.recheck_codes(server.workdir, apply=body.get("套用") is True, expected=expected))
         elif path == "/api/codes/initial":   # 10-07：進第 3 步時 ③ 名冊上的人自動配一次代號（做過就不再做）
             from bookclub import epcodes
 

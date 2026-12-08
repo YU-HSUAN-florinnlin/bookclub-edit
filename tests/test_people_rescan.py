@@ -63,6 +63,16 @@ def _make() -> Path:
     return w
 
 
+def _set_ai_gender(w: Path, name: str, gender: str) -> None:
+    """人名清單裡這個名字的 AI 推測性別（12-04 #326：沒有性別依據的名字不自動配代號）。"""
+    pp = personnames.people_path(w)
+    d = json.loads(pp.read_text(encoding="utf-8"))
+    for p in d["人名"]:
+        if p["名字"] == name:
+            p["性別"] = gender
+    pp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+
+
 def _slow_scan():
     """把補找換成「等到放行才做」，記下做了幾輪。"""
     gate = threading.Event()
@@ -990,10 +1000,12 @@ def test_step2_name_not_on_roster_rescans_teacher_mentions():
     from bookclub import turns as turns_mod
 
     w = _make()
+    _set_ai_gender(w, "阿強", "女")   # 名冊外的名字要有性別依據才會自動配代號
     roster_before = (_DATA / "名冊.csv").read_text(encoding="utf-8")
     n0 = len(wd.read_json(wd.names_path(w))["candidates"])
     res = turns_mod.set_real_name(w, "學員1", "阿強")
     assert res["補找中"] and res["代號"], res
+    assert "留白原因" not in res, res   # 有配到代號就沒有這欄
     st = personnames.wait_rescan(w, 120)
     assert not st["補找中"] and not st["錯誤"], st
     cands = wd.read_json(wd.names_path(w))["candidates"]
@@ -1005,6 +1017,23 @@ def test_step2_name_not_on_roster_rescans_teacher_mentions():
     assert not res2["補找中"], res2
 
 
+def test_step2_name_not_on_roster_without_gender_basis_gets_no_code_but_still_rescans():
+    """12-04 #326：名冊外的名字沒有任何性別依據（名冊沒有、聲音沒有、AI 推測也沒有）→ 不自動配（代號 None、留白），
+    但選了本名照樣補找老師點名的地方（補找跟代號無關），名冊不動。"""
+    from bookclub import turns as turns_mod
+
+    w = _make()   # 阿強在人名清單裡沒有「性別」欄
+    roster_before = (_DATA / "名冊.csv").read_text(encoding="utf-8")
+    res = turns_mod.set_real_name(w, "學員1", "阿強")
+    assert res["代號"] is None and res["自動配代號"] is None and res["補找中"], res
+    assert res["留白原因"] == "沒依據", res
+    st = personnames.wait_rescan(w, 120)
+    assert not st["補找中"] and not st["錯誤"], st
+    assert epcodes.episode_codes(w).get("阿強") is None
+    assert epcodes.auto_for_student_why(w, "阿強") == {"代號": None, "留白原因": "沒依據"}
+    assert (_DATA / "名冊.csv").read_text(encoding="utf-8") == roster_before
+
+
 def test_step2_name_not_on_roster_student_script_replaced():
     """1024-2 審查必修 1：② 選的名冊外名字，學員重念稿的替換表也要換成這一集的代號；工作區有交接帶來的設定快照
     （第 4 步改讀快照，#259、#272）時一樣。名冊照舊不動。"""
@@ -1012,6 +1041,7 @@ def test_step2_name_not_on_roster_student_script_replaced():
     from bookclub import turns as turns_mod
 
     w = _make()
+    _set_ai_gender(w, "阿強", "男")
     code = turns_mod.set_real_name(w, "學員1", "阿強")["代號"]
     personnames.wait_rescan(w, 120)
     assert code
@@ -1036,6 +1066,7 @@ def test_step2_name_after_three_decision_student_script():
     from bookclub import turns as turns_mod
 
     w = _make()
+    _set_ai_gender(w, "阿強", "女")   # 12-04 #326：名冊外的名字要有性別依據才配得到代號
     personnames.decide(w, "阿強", "不用處理")
     code = turns_mod.set_real_name(w, "學員1", "阿強")["代號"]
     personnames.wait_rescan(w, 120)

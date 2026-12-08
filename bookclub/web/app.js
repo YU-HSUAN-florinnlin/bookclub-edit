@@ -970,6 +970,11 @@ async function renderExecuteBody() {
     const st = document.getElementById("exStart"), en = document.getElementById("exEnd");   // 開發者設定才有這兩格
     const body = { start: (st && st.value.trim()) || null, end: (en && en.value.trim()) || null,
       methods: [document.getElementById("exMethod").value] };
+    // 1204-1（#326）：沒有代號的人名一個一個列出來，按了才開始（仍然不擋：這幾位成品照原聲念本名）
+    const noCode = pre["缺代號人名"] || [];
+    if (noCode.length && !(await uiConfirm({ title: `有 ${noCode.length} 位沒有代號`, ok: "這幾位照原聲念本名", cancel: "先回去選代號",
+      message: ["這幾位這一集沒有代號，成品裡用到的地方會照原聲念出本名：", ...noCode.map((n) => `• ${n}`),
+        "要換成代號，到第 3 步 ②③ 選，或按「幫還沒代號的自動配」。"].join("\n") }))) return;
     let started;
     try { started = await apiPost("/api/execute/start", body, { quiet: true }); } catch (e) { uiErrorAlert({ title: "無法開始", message: e.message, where: "第 4 步・開始執行" }); return; }
     // 從第 5 步狀態卡「到第 4 步 →」過來的：記下這次的開始時間，跑完自動跳回第 5 步（跟以前第 5 步「重做這幾張」一樣）
@@ -981,7 +986,7 @@ async function renderExecuteBody() {
     auto.disabled = true;
     try {
       const r = await apiPost("/api/codes/auto", {});
-      if (r["代號不夠"]) uiAlert({ title: "代號不夠用", message: "代號名單不夠用，剩下的請到第 3 步 ②③ 自己打新代號。" });
+      if (r["代號不夠"] || (r["留白"] || []).length) await rvAutoResultShow(r, "代號");   // 1204-1（#326）：跟第 3 步同一個視窗（review.js）
     } catch (e) { return; }
     await renderExecuteBody();
   });
