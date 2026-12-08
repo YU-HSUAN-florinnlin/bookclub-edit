@@ -2125,6 +2125,12 @@ class BatchJob:
         except OSError as e:
             print(f"⚠️ [全部專案打包] 打包紀錄寫不進去：{e}")
 
+    def _log_crash(self) -> None:
+        """整批停下來（不是某一集失敗）：失敗視窗請人傳「打包紀錄.txt」，原文要寫進去。"""
+        import traceback
+
+        self._log(f"[{_now()}] 全部專案打包停下來　{self.code}\n  錯誤原文：{traceback.format_exc().rstrip()}")
+
     def _fail(self, ep: dict, code: str, message: str, detail: str | None) -> None:
         self.results = [r for r in self.results if r["路徑"] != ep["路徑"]]
         self.results.append({"路徑": ep["路徑"], "名稱": ep["名稱"], "結果": "沒存好", "代碼": code,
@@ -2147,11 +2153,14 @@ class BatchJob:
             self._run()
         except HandoffError as e:
             self.state, self.error, self.code = "失敗", str(e), e.code or "P08"
+            self._log_crash()
         except OSError as e:
             self.state, self.error, self.code = "失敗", f"{type(e).__name__}：{e}", "P05"
+            self._log_crash()
             print(f"⚠️ [全部專案打包] {traceback.format_exc()}")
         except Exception as e:  # noqa: BLE001
             self.state, self.error, self.code = "失敗", f"{type(e).__name__}：{e}", "P08"
+            self._log_crash()
             print(f"⚠️ [全部專案打包] {traceback.format_exc()}")
         finally:
             if awake_off:
@@ -2168,8 +2177,9 @@ class BatchJob:
     def _run(self) -> None:
         if self.folder is None:
             self.parent.mkdir(parents=True, exist_ok=True)
-            self.folder = _batch_folder(self.parent, self.day)
-            self.folder.mkdir()
+            folder = _batch_folder(self.parent, self.day)
+            folder.mkdir()
+            self.folder = folder   # 建好才記：建不起來時畫面不提紀錄檔、不放「打開資料夾」
             self._log(f"讀書會剪輯：全部專案打包紀錄\n開始：{self.started_at}　工具版本：{tool_version()}　要打包 {self.total} 集\n"
                       "只記失敗的集數與完整錯誤原文；這個檔不含逐字稿內容，但有工作資料夾的位置。\n")
         self.state = "打包中"

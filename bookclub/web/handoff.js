@@ -78,18 +78,19 @@ async function hoBoxInit(el, stage) {
   };
   const pack = el.querySelector("#ho-pack");
   if (pack) pack.addEventListener("click", async () => {
-    // 1202-1 #329（畫面預覽第 11 張）：先講會清掉，再選位置；打包前講、不是做完才問
-    const last = stage === "第3步" ? "夥伴交回來時，在總覽按「匯入交接包…」並選原片就能接著看。" : "老師收到後匯入就能檢查。";
-    const go = await uiConfirm({ title: "交接打包", ok: "選存放位置…", cancel: "先不要",
-      message: `打包好之後，會清掉這台的影片與暫存。\n判斷紀錄會留著；目前有成品的話，這一版成品也會一起包進去；總覽上這一集會標「已交出去」。${last}` });
+    // 1202-1 #329（畫面預覽第 11 張）：先講會清掉，再選位置；打包前講、不是做完才問。12/5 #1：只留粗體一句＋兩條，第 3、5 步同一個視窗
+    const go = await uiConfirm({ title: "交接打包", ok: "選存放位置…", cancel: "先不要", boldFirst: true,
+      message: "打包好之後，會清掉這台的影片與暫存。\n• 判斷紀錄會留著\n• 半成品都會放入打包檔中" });
     if (!go) return;
     if (!d["系統視窗"]) { typed("系統的選資料夾視窗關掉了，打要存交接包的資料夾路徑："); return; }
-    pack.disabled = true;
     let r;
-    try { r = await apiPost("/api/handoff/pick-folder", {}, { quiet: true }); }
-    catch (e) { msg.innerHTML = `<span class="badge error">打不開選資料夾視窗</span> ${esc(e.message)}`; pack.disabled = false; return; }
-    pack.disabled = false;
-    if (r["取消"]) return;                  // 按取消：什麼都不動
+    const at = location.hash;
+    const before = msg.innerHTML;   // 取消時把原本那行狀態放回去
+    try {   // 12/5 #5：系統的選資料夾視窗要 2–3 秒才跳出來，這段時間按鈕灰掉並說明；選完、取消、出錯都還原
+      r = await uiBusyPick([pack], "正在開啟選資料夾視窗…", () => apiPost("/api/handoff/pick-folder", {}, { quiet: true }),
+        (t) => { if (t) msg.textContent = t; else msg.innerHTML = before; });
+    } catch (e) { msg.innerHTML = `<span class="badge error">打不開選資料夾視窗</span> ${esc(e.message)}`; return; }
+    if (r["取消"] || location.hash !== at) return;   // 按取消、或等視窗時已經離開這一頁：什麼都不動（打包會清檔，不能在別頁偷偷開始）
     if (r["退回網頁"]) { typed(r["說明"]); return; }
     start(r["路徑"]);
   });
@@ -146,6 +147,18 @@ function hoImportView(st) {
   return { z, v, cp, job, js, running, copying, ready, status };
 }
 
+
+// 匯入好了之後的按鈕（純函式）：看包的進度（交接紀錄的「哪一段」）與後端說的「去哪一步」，不看「有成品」——
+// 第 3 步的包也可能帶著成品，那時下一步仍是第 3、4 步。找不到進度就回總覽、不猜。
+function hoImportGoButtons(r) {
+  const seg = r && r["哪一段"];
+  const go = r && r["去哪一步"];
+  if (seg === "第5步" && go === "step5") return [{ go: "step5", label: "到第 5 步檢查成品", primary: true }];
+  if (seg === "第3步" || (seg === "第5步" && go)) {
+    return [{ go: "step3", label: "到第 3 步檢查修改需求", primary: false }, { go: "step4", label: "到第 4 步做 AI 修改", primary: true }];
+  }
+  return [{ go: "overview", label: "回總覽", primary: true }];
+}
 
 async function hoOpenImport() {
   let dlg = document.getElementById("ho-import");
@@ -219,8 +232,7 @@ async function hoRenderImport(dlg) {
   } else if (v.js === "完成") {
     // 宇軒 10-22：匯入成功只留「匯入好了」＋按鈕（有提醒才多一行）
     const r = v.job["結果"] || {};
-    const go = r["去哪一步"] === "step5" ? `<button class="primary ho-go" data-go="step5">到第 5 步檢查成品</button>`
-      : `<button class="ghost ho-go" data-go="step3">到第 3 步檢查修改需求</button><button class="primary ho-go" data-go="step4">到第 4 步做 AI 修改</button>`;
+    const go = hoImportGoButtons(r).map((b) => `<button class="${b.primary ? "primary" : "ghost"} ho-go" data-go="${b.go}">${b.label}</button>`).join("");
     dlg.innerHTML = `<h2 id="ho-import-title">匯入交接包</h2>
       <p><span class="badge done">匯入好了</span></p>
       ${(r["提醒"] || []).map((x) => `<p class="rv-warnline">${esc(x)}</p>`).join("")}

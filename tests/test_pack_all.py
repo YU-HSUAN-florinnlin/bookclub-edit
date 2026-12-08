@@ -213,6 +213,24 @@ def test_one_write_failure_does_not_stop_and_is_logged():
     assert handoff.moved_out(w2) and sorted(p.name for p in job.folder.glob("*.zip")) == ["丙.zip", "乙.zip", "甲.zip"]
 
 
+def test_whole_batch_crash_is_logged():
+    """12/5 #4：整批停下來（不是某一集失敗）也寫進「打包紀錄.txt」，失敗視窗請人傳的就是這個檔。"""
+    w, v = th._teacher()
+    _named(w, v, "甲")
+    orig = handoff.episode_plan
+
+    def boom(d):
+        raise RuntimeError("假的整批錯誤")
+    job = _job(Path(tempfile.mkdtemp()), [w])
+    handoff.episode_plan = boom
+    try:
+        job.run()
+    finally:
+        handoff.episode_plan = orig
+    log = (job.folder / "打包紀錄.txt").read_text(encoding="utf-8")
+    assert job.state == "失敗" and job.code == "P08" and "P08" in log and "假的整批錯誤" in log
+
+
 def test_clean_failure_keeps_episode_and_retry_replaces_zip():
     """zip 存好、核對過，但清的時候出錯（P07）：這一集還在，zip 留著；再試一次先拿掉舊的 zip 再重做。"""
     w, v = th._teacher()

@@ -60,6 +60,24 @@ function uiParas(message) {   // 10-22 宇軒 B9：「• 」開頭的連續幾�
   return frag;
 }
 
+// 12/5 #5：按下去要等一下才有反應的動作（例如叫系統的選資料夾視窗）：先把按鈕灰掉、改字，跑完（選好、取消、出錯都算）還原。
+// btns：要灰掉的按鈕們（第一顆的字會改）；say：另外要顯示說明的地方（可省略）；回 fn 的結果，fn 丟錯就照丟、還原照做。
+async function uiBusyPick(btns, busyText, fn, say) {
+  const list = btns.filter(Boolean);
+  const first = list[0];
+  const was = first ? first.textContent : "";
+  const wasOff = list.map((b) => b.disabled);
+  list.forEach((b) => { b.disabled = true; });
+  if (first) first.textContent = busyText;
+  if (say) say(busyText);
+  try { return await fn(); }
+  finally {
+    list.forEach((b, i) => { b.disabled = wasOff[i]; });
+    if (first) first.textContent = was;
+    if (say) say("");
+  }
+}
+
 function uiButton(text, cls) {
   const b = document.createElement("button");
   b.type = "button";

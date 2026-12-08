@@ -158,7 +158,7 @@ def test_import_api_switches_project_then_pack_clears():
         assert code == 200
         st = _wait(base, "匯入")
         res = st["匯入"]["工作"]["結果"]
-        assert st["匯入"]["工作"]["狀態"] == "完成" and res["去哪一步"] == "step3" and res["新建"]
+        assert st["匯入"]["工作"]["狀態"] == "完成" and res["去哪一步"] == "step3" and res["哪一段"] == "第3步" and res["新建"]
         w2 = Path(res["工作區"])
         assert httpd.workdir == w2, "匯入好了切到這一集"
         assert str(w2) in [p["路徑"] for p in _call(base, "/api/projects")[1]["專案"]]

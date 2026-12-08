@@ -7,6 +7,8 @@
 let bpPlan = null;           // 最近一次 /api/batch/plan 的結果
 let bpLast = null;           // 最近一次做完的結果（再試一次、刪掉這集之後重畫完成視窗用）
 let bpPollTimer = null;
+let bpStop = null;           // 開著的「要停止嗎」確認視窗 {ctl, update}
+function bpCloseStop() { if (bpStop) { bpStop.ctl.close(); bpStop = null; } }
 
 // （純函式）位元組 → 「約 12 GB」那種：10 GB 以上取整數、以下一位小數、不到 0.1 GB 用 MB
 function bpGB(n) {
@@ -22,14 +24,17 @@ function bpNeed(eps, checked, margin) {
   return eps.filter((e) => checked.has(e["路徑"])).reduce((a, e) => a + Number(e["大小"] || 0), Number(margin || 0));
 }
 
-// （純函式）沒打包的原因統計：「2 集分析還沒做完、1 集已交給夥伴」
+// （純函式）這次不會打包的集數，一集一行（12/5 #3）：「第 14 堂已交給夥伴，這次不打包」；沒有就是空字串（整句不出現）。已移出、已結案的不列
 function bpSkipLine(eps) {
-  const un = eps.filter((e) => e["略過碼"] === "未分析完").length;
-  const ho = eps.filter((e) => e["略過碼"] === "已交出去").length;
-  const bits = [];
-  if (un) bits.push(`${un} 集分析還沒做完`);
-  if (ho) bits.push(`${ho} 集已交給夥伴`);
-  return bits.length ? `${un + ho} 集不會打包：${bits.join("、")}。` : "";
+  const why = { "未分析完": "分析還沒做完", "已交出去": "已交給夥伴" };
+  return eps.filter((e) => why[e["略過碼"]]).map((e) => `${e["名稱"]}${why[e["略過碼"]]}，這次不打包`).join("\n");
+}
+
+// （純函式）停止確認視窗的兩段字（12/5 #6）：N 跟著打包進度更新
+function bpStopText(job) {
+  const j = job || {};
+  return [`已經打包好的 ${j["已完成"] || 0} 集會留著，也已經清掉了。`,
+    `正在打包的「${j["集名"] || ""}」會停下來，這一集不會清掉，跟按之前一樣。之後再按「全部專案打包…」，會從還沒打包的集數接著做。`];
 }
 
 // ---- 視窗外殼：照 ui.js 的 .rv-modal 樣式，自己管內容（勾選清單、進度條） ----
@@ -138,6 +143,7 @@ function bpConfirm(st) {
   if (st.warn) body.prepend(Object.assign(bpPara(st.warn), { className: "rv-confirm-err", role: "alert" }));
 
   const rows = st.eps;
+  const skipLines = bpSkipLine(st.all);
   const label = (e) => `${e["名稱"]}`;
   list.innerHTML = `<label class="bp-row bp-all"><input type="checkbox" id="bp-all"> <b id="bp-all-t"></b></label>${rows.map((e, i) =>
     `<label class="bp-row"><input type="checkbox" class="bp-one" data-i="${i}"> <span>${esc(label(e))}</span><span class="muted">${esc(e["種類"] || "")}</span></label>`).join("")}`;
@@ -158,7 +164,8 @@ function bpConfirm(st) {
       const withProd = rows.filter((e) => st.checked.has(e["路徑"]) && e["種類"] === "有成品").length;
       head.textContent = n ? `會打包 ${n} 集，需要約 ${bpGB(need)} 空間。` : "請至少勾一集。";
       info1.textContent = `${withProd} 集有成品影片、${n - withProd} 集只有紀錄。每集打包核對好之後，會清掉這台的影片與暫存（紀錄留著，要再看可以匯入交接包）。`;
-      info2.textContent = `${bpSkipLine(st.all)}大約要 30–60 分鐘，期間請不要關工具。`;
+      info2.textContent = `${bpSkipLine(st.all)}${skipLines ? "\n" : ""}大約要 30–60 分鐘，期間請不要關工具。`;
+      info2.style.whiteSpace = "pre-line";
       note.textContent = "不想打包的集數，把勾拿掉就好。";
       go.disabled = !n;
     } else {
@@ -179,9 +186,8 @@ function bpConfirm(st) {
     refresh();
   }));
   go.addEventListener("click", () => {
-    ctl.close();
-    if (full && go.dataset.enough) bpRun(st, st.loc);   // 空間夠了：用同一個位置直接開始
-    else bpPickFolder(st);
+    if (full && go.dataset.enough) { ctl.close(); bpRun(st, st.loc); }   // 空間夠了：用同一個位置直接開始
+    else bpPickFolder(st, ctl, go);
   });
   refresh();
   go.focus();
@@ -191,31 +197,30 @@ function bpConfirm(st) {
 // 選位置（第 3 張）：工具先跳自己的對話框，系統選資料夾視窗疊在上面；取消＝回勾選清單
 // ---------------------------------------------------------------------------
 
-async function bpPickFolder(st) {
-  let gone = false;
-  const back = () => { gone = true; ctl.close(); st.space = null; bpConfirm(st); };
-  const ctl = bpOpen({ title: "選存放位置", esc: null });   // 系統視窗還開著，Esc 不關（關了也收不回系統視窗）
-  ctl.body.append(Object.assign(bpPara("請在跳出的視窗裡，選要存放「全部專案打包」的位置。"), { style: "font-weight:700" }),
-    bpPara("選好按「確定」就開始打包；按「取消」回到上一步的勾選清單。", "muted"));
-  const typed = document.createElement("div");
-  typed.hidden = true;
-  ctl.body.appendChild(typed);
-  ctl.foot.appendChild(bpBtn("回到勾選清單", "ghost", back));
-  ctl.dlg.querySelector(".rv-modal-x").addEventListener("click", back);
+// 12/5 #5：確認視窗留著，「選存放位置…」按鈕灰掉、改成「正在開啟選資料夾視窗…」（系統視窗要 2–3 秒才跳出來）；選完、取消、出錯都還原，勾選保留
+// 勾選框一起鎖住（勾一下會把按鈕重新打開）；「先不要」、✕、Esc 照樣能按：系統視窗叫不出來或卡住時的出路，關掉之後才選好的位置不算
+async function bpPickFolder(st, ctl, go) {
   let r;
-  try { r = await apiPost("/api/batch/pick-folder", {}, { quiet: true }); }
-  catch (e) { if (!gone) { ctl.close(); await uiAlert({ title: "打不開選資料夾的視窗", message: e.message }); st.space = null; bpConfirm(st); } return; }
-  if (gone) return;
-  if (r["取消"]) { back(); return; }
-  if (r["退回網頁"]) {   // 系統視窗叫不起來：打資料夾的完整路徑
-    typed.hidden = false;
-    typed.innerHTML = `<p class="muted">${esc(r["說明"] || "")}</p><input type="text" id="bp-path" size="44" placeholder="資料夾的完整路徑">`;
-    const goBtn = bpBtn("用這個位置", "primary", () => { const v = typed.querySelector("#bp-path").value.trim(); ctl.close(); bpRun(st, v); });
-    ctl.foot.appendChild(goBtn);
-    return;
-  }
+  const lock = [go, ...ctl.body.querySelectorAll("input")];
+  try { r = await uiBusyPick(lock, "正在開啟選資料夾視窗…", () => apiPost("/api/batch/pick-folder", {}, { quiet: true })); }
+  catch (e) { if (!ctl.closed) await uiAlert({ title: "打不開選資料夾的視窗", message: e.message }); return; }
+  if (ctl.closed || r["取消"]) return;   // 取消（或視窗已被關掉）：回到原狀
   ctl.close();
+  if (r["退回網頁"]) { bpTyped(st, r["說明"]); return; }
   bpRun(st, r["路徑"]);
+}
+
+// 系統視窗叫不起來：打資料夾的完整路徑
+function bpTyped(st, why) {
+  const ctl = bpOpen({ title: "選存放位置", esc: () => { ctl.close(); bpConfirm(st); } });
+  ctl.body.append(bpPara(why || "系統的選資料夾視窗叫不起來，請打資料夾的完整路徑。", "muted"));
+  const input = document.createElement("input");
+  input.type = "text";
+  input.size = 44;
+  input.placeholder = "資料夾的完整路徑";
+  ctl.body.append(input);
+  ctl.foot.append(bpBtn("回到勾選清單", "ghost", () => { ctl.close(); bpConfirm(st); }),
+    bpBtn("用這個位置", "primary", () => { const v = input.value.trim(); ctl.close(); bpRun(st, v); }));
 }
 
 // 位置選好：開始。空間不夠 → 同一種視窗帶紅字；位置不能用（自己可以改正）→ 回勾選清單、紅字
@@ -261,21 +266,37 @@ function bpProgress(job0, retryPath) {
   ctl.body.append(head, fileLine, bar, total, warn);
   const stop = bpBtn("停止", "ghost");
   ctl.foot.appendChild(stop);
-  stop.addEventListener("click", async () => {
+  let latest = job0;   // 最近一次輪詢到的進度（停止確認視窗用）
+  stop.addEventListener("click", () => {
+    if (bpStop) return;
     stop.disabled = true;
-    const done = (await apiGet("/api/batch/state").catch(() => ({})))["工作"] || job0;
-    const ok = await uiConfirm({ title: "要停止全部專案打包嗎？", ok: "停止", cancel: "繼續打包",
-      boldFirst: true,   // 畫面第 6 張：第一句粗體
-      message: `已經打包好的 ${done["已完成"] || 0} 集會留著，也已經清掉了。\n正在打包的「${done["集名"] || ""}」會停下來，這一集不會清掉，跟按之前一樣。之後再按「全部專案打包…」，會從還沒打包的集數接著做。` });
-    if (!ok) { stop.disabled = false; return; }
-    try { await apiPost("/api/batch/cancel", {}, { quiet: true }); stop.textContent = "正在停止…"; }
-    catch (e) { stop.disabled = false; }   // 剛好做完了：下一輪輪詢會換成完成視窗
+    // 12/5 #6：確認視窗開著時，批次還在背景跑：「已經打包好的 N 集」跟著輪詢更新；批次自己做完了就關掉它，直接顯示完成視窗（tick 處理）
+    const c = bpOpen({ title: "要停止全部專案打包嗎？", esc: () => keepGoing() });   // ✕、Esc＝繼續打包
+    const p1 = bpPara("");
+    p1.style.fontWeight = "700";
+    const p2 = bpPara("");
+    c.body.append(p1, p2);
+    const update = (j) => { const t = bpStopText(j); p1.textContent = t[0]; p2.textContent = t[1]; };
+    update(latest);
+    bpStop = { ctl: c, update };
+    const closeAsk = () => { bpStop = null; c.close(); };
+    const keepGoing = () => { closeAsk(); stop.disabled = false; };
+    const keep = bpBtn("繼續打包", "ghost", keepGoing);
+    const yes = bpBtn("停止", "primary", async () => {
+      closeAsk();
+      try { await apiPost("/api/batch/cancel", {}, { quiet: true }); stop.textContent = "正在停止…"; }
+      catch (e) { stop.disabled = false; }   // 剛好做完了：下一輪輪詢會換成完成視窗
+    });
+    c.foot.append(keep, yes);
+    keep.focus();
   });
   const tick = async () => {
     let job;
     try { job = (await apiGet("/api/batch/state"))["工作"]; } catch (e) { bpPollTimer = setTimeout(tick, 1500); return; }
-    if (!job) { ctl.close(); return; }
+    if (!job) { bpCloseStop(); ctl.close(); return; }
     if (["等待", "打包中"].includes(job["狀態"])) {
+      latest = job;
+      if (bpStop) bpStop.update(job);
       head.textContent = `正在打包第 ${Math.max(job["第幾集"], 1)} / ${job["共幾集"]} 集：${job["集名"] || ""}`;
       const pj = job["這一集"];
       fileLine.textContent = bpFileLine(pj);
@@ -287,6 +308,7 @@ function bpProgress(job0, retryPath) {
       bpPollTimer = setTimeout(tick, 600);
       return;
     }
+    bpCloseStop();   // 確認視窗開著時批次自己做完了：收掉它，換成完成視窗
     ctl.close();
     bpFinish(job, retryPath);
   };
@@ -297,19 +319,39 @@ function bpProgress(job0, retryPath) {
 // 完成視窗（第 7 張）、再試還是失敗（第 8 張）
 // ---------------------------------------------------------------------------
 
+// 失敗小視窗（12/5 #4）：白話一句＋錯誤代碼＋請連同「打包紀錄.txt」一起傳；只有「知道了」一個主要動作，有打包資料夾才多一顆「打開資料夾」
+function bpErrBox(title, lines, hasFolder) {
+  return new Promise((resolve) => {
+    const ctl = bpOpen({ title, x: false, esc: () => { ctl.close(); resolve(); } });
+    lines.forEach((t) => ctl.body.append(bpPara(t)));
+    if (hasFolder) {
+      ctl.foot.appendChild(bpBtn("打開資料夾", "ghost", async () => {
+        try { await apiPost("/api/batch/reveal", {}, { quiet: true }); } catch (e) { await uiAlert({ title: "打不開資料夾", message: e.message }); }
+      }));
+    }
+    const ok = bpBtn("知道了", "primary", () => { ctl.close(); resolve(); });
+    ctl.foot.appendChild(ok);
+    ok.focus();
+  });
+}
+// 打包資料夾還沒建起來就失敗：沒有紀錄檔可傳，只請他截圖
+function bpSendLine(hasFolder) {
+  return hasFolder ? "請把這個畫面截圖，連同打包資料夾裡的「打包紀錄.txt」一起傳給開發者。" : "請把這個畫面截圖傳給開發者。";
+}
+
 async function bpFinish(job, retryPath) {
   if (job["狀態"] === "失敗") {
-    await uiAlert({ title: "全部專案打包沒有做完", ok: "知道了",
-      message: `已經打包好的集數會留著。\n請把這個畫面截圖傳給開發者。\n錯誤代碼 ${job["代碼"] || "P08"}　詳細紀錄在打包資料夾的「打包紀錄.txt」` });
+    await bpErrBox("全部專案打包沒有做完",
+      ["已經打包好的集數會留著。", bpSendLine(job["資料夾"]), `錯誤代碼 ${job["代碼"] || "P08"}`], !!job["資料夾"]);
   }
   let kind = (bpPlan || {})["系統"];
   if (!kind) { try { kind = (await apiGet("/api/batch/state"))["系統"]; } catch (e) { kind = null; } }   // 小 1：重新整理後 bpPlan 是 null
   bpLast = { job, kind: kind || "mac" };
-  if (retryPath) {   // 「再試一次」那一集還是沒存好：三行小視窗，關掉之後回完成視窗
+  if (retryPath) {   // 「再試一次」那一集還是沒存好：小視窗，關掉之後回完成視窗
     const bad = ((job["結果"] || {})["沒存好"] || []).find((x) => x["路徑"] === retryPath);
     if (bad) {
-      await uiAlert({ title: `${bad["名稱"]} 還是存不進去`, ok: "知道了",
-        message: `這一集還在，沒有刪掉。\n請把這個畫面截圖傳給開發者。\n錯誤代碼 ${bad["代碼"]}　詳細紀錄在打包資料夾的「打包紀錄.txt」` });
+      await bpErrBox(`${bad["名稱"]} 還是存不進去`,
+        ["這一集還在，沒有刪掉。", bpSendLine(job["資料夾"]), `錯誤代碼 ${bad["代碼"]}`], !!job["資料夾"]);
     }
   }
   bpDone();

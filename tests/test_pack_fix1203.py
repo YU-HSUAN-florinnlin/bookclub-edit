@@ -360,7 +360,7 @@ def test_r7_legacy_unfinished_has_no_delete_button():
 
 def test_progress_shows_skipped_count_and_stop_confirm_is_bold():
     bp = (WEB / "batch.js").read_text(encoding="utf-8")
-    assert '跳過 ${job["跳過"] || 0} 集' in bp and "boldFirst: true" in bp
+    assert '跳過 ${job["跳過"] || 0} 集' in bp and 'p1.style.fontWeight = "700"' in bp
     assert "boldFirst" in (WEB / "ui.js").read_text(encoding="utf-8")
 
 
