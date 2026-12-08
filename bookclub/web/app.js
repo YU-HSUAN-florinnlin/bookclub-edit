@@ -1845,3 +1845,12 @@ document.addEventListener("keydown", (e) => {   // 第 2 步：← → 切換候
   if (e.key === "ArrowLeft") { e.preventDefault(); refsGo(refsPointer - 1, true); }
   if (e.key === "ArrowRight") { e.preventDefault(); refsGo(refsPointer + 1, true); }
 });
+
+// #336：左下角版本按鈕，按了看這一版多了什麼（內容在 whatsnew.js）
+(function () {
+  const btn = typeof document !== "undefined" && document.getElementById("verBtn");
+  if (!btn || typeof WHATSNEW === "undefined") return;
+  btn.textContent = `版本 ${WHATSNEW["版本"]}`;
+  btn.addEventListener("click", () => uiAlert({ title: `版本 ${WHATSNEW["版本"]}：這一版多了什麼`,
+    message: WHATSNEW["重點"].map((x) => `• ${x}`).join("\n") }));
+})();
