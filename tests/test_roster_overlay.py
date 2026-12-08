@@ -325,6 +325,48 @@ def test_profile_import_reports_overlay_numbers_and_difference():
     assert not any(n in str(r) for n in ("王佳", "王甲", "李乙", "趙丙"))
 
 
+def test_profile_overlay_replace_edge_cases_340():
+    pack = "寫法,正確名字,性別\n王佳,王甲,\n"
+
+    def zp(files):
+        z = _dir(overlay=None) / "包.zip"
+        with zipfile.ZipFile(z, "w") as f:
+            for n, body in files.items():
+                f.writestr(n, body)
+        return z
+
+    z = zp({"名冊補充.csv": pack, "說明.txt": "x"})
+    # 本機表頭有空白、少一欄：照套用時的讀法算，移除筆數不能寫 0
+    b = _dir(overlay="寫法, 正確名字\n趙丙,王甲\n李一,李乙\n")
+    p = profile.preview_import(z, root=b)
+    assert (p["移除"], p["原檔讀不懂"], p["需要確認"], p["還有其他內容"]) == (2, False, True, False), p
+    # 讀不懂的原檔要講；自己加的欄位要講
+    b = _dir(overlay="亂,七\n八,糟\n")
+    assert profile.preview_import(z, root=b)["原檔讀不懂"]
+    b = _dir(overlay="寫法,正確名字,性別,備註\n王佳,李乙,,記一下\n")
+    assert profile.preview_import(z, root=b)["不見的欄數"] == 1
+    # 空檔：直接放，不跳確認、不留備份
+    b = _dir(overlay="")
+    assert not profile.preview_import(z, root=b)["需要確認"]
+    assert profile.import_profile(z, root=b)["檔案"]["名冊補充.csv"]["備份"] is None
+    assert not list(b.glob("*.寫入中")) and not list(b.glob(".*寫入中"))
+    # 包裡別的檔壞掉：什麼都不寫
+    bad = zp({"名冊補充.csv": pack, "敏感詞.csv": "原詞,替代詞\n甲公司,某公司\n", "settings.toml": "[壞"})
+    b = _dir(overlay="寫法,正確名字,性別\n趙丙,,女\n")
+    before = {f.name: f.read_bytes() for f in b.iterdir() if f.is_file()}
+    for fn in (profile.preview_import, profile.import_profile):
+        try:
+            fn(bad, root=b)
+        except ValueError as e:
+            assert "什麼都沒有改" in str(e)
+        else:
+            raise AssertionError("壞的 settings.toml 要擋下")
+    assert {f.name: f.read_bytes() for f in b.iterdir() if f.is_file()} == before
+    # 包裡的名冊補充是亂碼：不換、不丟英文錯誤
+    r = profile.import_profile(zp({"名冊補充.csv": b"\xff\xfe\x81"}), root=b)["檔案"]["名冊補充.csv"]
+    assert "讀不懂" in r["沒換原因"] and not r["有變動"]
+
+
 def test_profile_old_package_without_overlay():
     a = _dir(overlay=None)
     out = profile.export_profile(a / "包.zip", root=a)

@@ -4,7 +4,7 @@
 `settings.toml`，匿名聲線（`聲線/`）。**名冊只要一份、不分期**：同一支影片裡同一人同一代號就好，
 不同影片之間代號可以指不同人（09-26 宇軒）。
 
-設定包是一個 zip（五個 CSV＋`settings.toml`＋第 4 步會用到的匿名聲線＋說明）。匯入用**同一條合併規則**：每個 CSV 以第一欄當鑰匙，
+設定包是一個 zip（五個 CSV＋`settings.toml`＋第 4 步會用到的匿名聲線＋說明）。匯入時名冊補充整份換新（#340，原檔備份）；其他 CSV 用**同一條合併規則**：以第一欄當鑰匙，
 新的加進去、已經有的不動；同一鑰匙內容不同，保留本機的並列出衝突。`settings.toml` 本機沒有才放進去，
 不一樣就列成衝突。10-03 第九批：範本的範例列匯出不帶、匯入略過（#34）；本機表頭沒有的欄位不匯入但列出來（#34）；
 名冊同一個寫法出現在兩列，匯入結果與第 0 步提醒列號（#96）。匿名聲線（10-03 加，#7）同一條規則：本機沒有才放，內容一樣略過，內容不同保留本機並列成衝突。AI 之後發現新的念偏詞、排除詞照舊寫進 `~/讀書會剪輯資料/` 的 CSV，夥伴匯入新的設定包就更新。
@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import tempfile
 import tomllib
 import zipfile
 from datetime import datetime
@@ -246,6 +247,7 @@ def import_profile(zip_path: str | Path, root: Path | None = None) -> dict:
         names = set(z.namelist())
         if not names & {*CSV_FILES, SETTINGS_FILE}:
             raise ValueError("這個 zip 不是設定包（裡面沒有名冊、敏感詞、排除清單、發音對照表或 settings.toml）")
+        _check_package(z)
         for name in CSV_FILES:
             if name not in names:
                 continue
@@ -317,36 +319,52 @@ def _overlay_map(header: list[str], rows: list[dict]) -> dict[str, tuple]:
     return out
 
 
+def _read_overlay_data(data: bytes) -> tuple[list[str], list[dict]]:
+    """同 `_read_csv`，但表頭去掉前後空白（跟套用時 `names._read_overlay_rows` 一樣的讀法）。"""
+    header, rows = _read_csv(data)
+    return [h.strip() for h in header], [{k.strip(): v for k, v in r.items()} for r in rows]
+
+
 def _overlay_plan(root: Path, data: bytes) -> dict:
     """#340：名冊補充是單向維護的修正表，匯入＝整份換新（改過、刪掉的列都要生效）。這裡只算要做什麼，不寫檔。
-    回傳 {新增, 修改, 移除: 筆數, 要寫: bool, 要備份: bool, 沒換原因: 文字|None, header, rows, 略過範例列}。只有數字，不含名字。"""
-    header, rows = _read_csv(data)
+    回傳 {新增, 修改, 移除: 筆數, 要寫, 要備份, 原檔讀不懂: bool, 不見的欄數, 沒換原因: 文字|None, header, rows, 略過範例列}。只有數字，不含名字。"""
+    plan = {"新增": 0, "修改": 0, "移除": 0, "要寫": False, "要備份": False, "原檔讀不懂": False, "不見的欄數": 0,
+            "沒換原因": None, "header": [], "rows": [], "略過範例列": 0}
+    try:
+        header, rows = _read_overlay_data(data)
+    except (UnicodeDecodeError, csv.Error):
+        plan["沒換原因"] = "包裡的名冊補充讀不懂，這台原本的沒有動"
+        return plan
     keys = example_keys(OVERLAY_NAME)
     real = [r for r in rows if not _is_example(OVERLAY_NAME, header, r, keys)]
-    plan = {"新增": 0, "修改": 0, "移除": 0, "要寫": False, "要備份": False, "沒換原因": None,
-            "header": header, "rows": real, "略過範例列": len(rows) - len(real)}
-    incoming = _overlay_map(header, real)
-    if not set(OVERLAY_COLUMNS) <= set(header):
+    plan.update({"header": header, "rows": real, "略過範例列": len(rows) - len(real)})
+    if header and not set(OVERLAY_COLUMNS) <= set(header):
         plan["沒換原因"] = "包裡的名冊補充欄位不對，這台原本的沒有動"
         return plan
+    incoming = _overlay_map(header, real)
     if not incoming:   # 空的檔不拿來蓋掉本機的內容
         plan["沒換原因"] = "包裡的名冊補充是空的，這台原本的沒有動"
         return plan
     p = root / OVERLAY_NAME
     local: dict[str, tuple] = {}
-    readable = True
-    if p.exists():
+    local_header: list[str] = []
+    exists = p.exists() and bool(p.read_bytes().strip())
+    if exists:
         try:
-            lh, lr = _read_csv(p.read_bytes())
-            readable = set(OVERLAY_COLUMNS) <= set(lh)
-            local = _overlay_map(lh, lr) if readable else {}
+            local_header, local_rows = _read_overlay_data(p.read_bytes())
+            if "寫法" in local_header:
+                local = _overlay_map(local_header, local_rows)
+            else:
+                plan["原檔讀不懂"] = True
         except (UnicodeDecodeError, csv.Error):
-            readable = False
+            plan["原檔讀不懂"] = True
     plan["新增"] = len(incoming.keys() - local.keys())
     plan["移除"] = len(local.keys() - incoming.keys())
     plan["修改"] = sum(1 for k in incoming.keys() & local.keys() if incoming[k] != local[k])
-    plan["要寫"] = not p.exists() or not readable or incoming != local
-    plan["要備份"] = plan["要寫"] and p.exists() and (bool(local) or not readable)
+    plan["要寫"] = not exists or plan["原檔讀不懂"] or incoming != local
+    plan["要備份"] = plan["要寫"] and exists and (bool(local) or plan["原檔讀不懂"])
+    if plan["要備份"] and not plan["原檔讀不懂"]:
+        plan["不見的欄數"] = len([h for h in local_header if h and h not in header])
     return plan
 
 
@@ -358,32 +376,57 @@ def _replace_overlay(root: Path, plan: dict) -> str | None:
     backup = None
     if plan["要備份"]:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        backup = root / f"名冊補充.備份-{stamp}.csv"
-        n = 2
-        while backup.exists():
-            backup = root / f"名冊補充.備份-{stamp}-{n}.csv"
-            n += 1
-        backup.write_bytes(p.read_bytes())
-    tmp = root / (OVERLAY_NAME + ".寫入中")
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=plan["header"], extrasaction="ignore")
-        w.writeheader()
-        w.writerows(plan["rows"])
-    os.replace(tmp, p)
+        old = p.read_bytes()
+        n = 1
+        while backup is None:
+            candidate = root / f"名冊補充.備份-{stamp}{'' if n == 1 else f'-{n}'}.csv"
+            try:
+                with open(candidate, "xb") as f:   # 同時兩邊匯入也不會互蓋
+                    f.write(old)
+                backup = candidate
+            except FileExistsError:
+                n += 1
+    fd, tmp = tempfile.mkstemp(prefix=".名冊補充-", suffix=".寫入中", dir=root)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=plan["header"], extrasaction="ignore")
+            w.writeheader()
+            w.writerows(plan["rows"])
+        os.replace(tmp, p)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     return backup.name if backup else None
+
+
+def _check_package(z: zipfile.ZipFile) -> None:
+    """寫任何檔之前先確認其他清單與 settings.toml 讀得懂，不要寫到一半才停（名冊補充讀不懂是「不換」，不在這裡擋）。"""
+    names = set(z.namelist())
+    for name in (*CSV_FILES, SETTINGS_FILE):
+        if name not in names or name == OVERLAY_NAME:
+            continue
+        try:
+            if name == SETTINGS_FILE:
+                tomllib.loads(z.read(name).decode("utf-8"))
+            else:
+                _read_csv(z.read(name))
+        except (ValueError, csv.Error):
+            raise ValueError(f"包裡的「{name}」讀不懂，什麼都沒有改。請跟給你這包的人確認。") from None
 
 
 def preview_import(zip_path: str | Path, root: Path | None = None) -> dict:
     """匯入前先看名冊補充會不會換掉本機已經有的內容（不寫任何檔）。只有數字。
     回傳 {需要確認: bool, 新增, 修改, 移除, 還有其他內容: bool}。"""
     root = Path(root or data_dir())
-    out = {"需要確認": False, "新增": 0, "修改": 0, "移除": 0, "還有其他內容": False}
+    out = {"需要確認": False, "新增": 0, "修改": 0, "移除": 0, "原檔讀不懂": False, "不見的欄數": 0, "還有其他內容": False}
     with zipfile.ZipFile(Path(zip_path).expanduser()) as z:
         names = set(z.namelist())
-        out["還有其他內容"] = bool(names - {OVERLAY_NAME})
+        _check_package(z)
+        out["還有其他內容"] = any(n in CSV_FILES and n != OVERLAY_NAME or n == SETTINGS_FILE or n.startswith(f"{VOICE_DIR}/")
+                              for n in names)
         if OVERLAY_NAME in names:
             plan = _overlay_plan(root, z.read(OVERLAY_NAME))
-            out.update({k: plan[k] for k in ("新增", "修改", "移除")})
+            out.update({k: plan[k] for k in ("新增", "修改", "移除", "原檔讀不懂", "不見的欄數")})
             out["需要確認"] = plan["要備份"]
     return out
 

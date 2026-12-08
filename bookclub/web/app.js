@@ -1307,7 +1307,7 @@ function profImportResult(r) {
     if (a["警告"]) lines.push(a["警告"]);
   }
   const others = Object.entries(files).filter(([name]) => name !== "名冊補充.csv");
-  const added = others.reduce((n, [, v]) => n + v["新增"], 0);
+  const added = others.reduce((n, [name, v]) => n + (name === "settings.toml" ? 0 : v["新增"]), 0);
   const voices = r["匿名聲線"] || {};
   const conflicts = others.reduce((n, [, v]) => n + v["衝突"].length, 0) + (voices["衝突"] || []).length;
   if (added) lines.push(`其他清單新增 ${added} 筆。`);
@@ -1330,8 +1330,13 @@ function profImportResult(r) {
 }
 
 async function profPost(path, file) {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/zip" }, body: file });
-  const r = await res.json();
+  let res;
+  try {
+    res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/zip" }, body: file });
+  } catch (e) {
+    throw new Error("連不上工具（可能被關掉了）。重新打開工具後再匯入一次。");
+  }
+  const r = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(r.error || "匯入失敗");
   return r;
 }
@@ -1398,16 +1403,23 @@ async function renderProfile() {
     msg.textContent = "匯入中…";
     try {
       const p = await profPost("/api/profile/import/preview", f);
+      if (currentRouteId() !== "step0") return;   // 預覽途中換頁：不匯入、不打擾
       if (p["需要確認"]) {
         const ok = await uiConfirm({
           title: "要用這份名冊補充換掉現在的嗎？",
-          message: `新增 ${p["新增"]} 筆、修改 ${p["修改"]} 筆、移除 ${p["移除"]} 筆。現在的版本會先備份。${p["還有其他內容"] ? "\n包裡其他清單照常只加入新的資料。" : ""}`,
+          message: [
+            p["原檔讀不懂"] ? "這台原本的檔讀不懂，會整份換掉。現在的版本會先備份。"
+              : `新增 ${p["新增"]} 筆、修改 ${p["修改"]} 筆、移除 ${p["移除"]} 筆。現在的版本會先備份。`,
+            p["不見的欄數"] ? `這台自己加的 ${p["不見的欄數"]} 欄換完會不見（備份裡還在）。` : "",
+            p["還有其他內容"] ? "包裡其他清單照常只加入新的資料。" : "",
+          ].filter(Boolean).join("\n"),
           ok: "換成這份", cancel: "取消",
         });
         if (!ok) { msg.innerHTML = `<p class="muted">已取消，沒有改到任何東西。</p>`; btn.disabled = false; return; }
       }
       const r = await profPost("/api/profile/import", f);
-      await renderProfile();
+      // 重畫失敗或已經換頁，都照樣報結果；換頁了就不蓋掉那一頁
+      if (currentRouteId() === "step0") await renderProfile().catch(() => {});
       await uiAlert(profImportResult(r));
     } catch (e) {
       msg = document.getElementById("profMsg");
