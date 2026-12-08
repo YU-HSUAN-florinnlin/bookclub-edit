@@ -299,22 +299,36 @@ def estimate_student_f0(workdir: Path, spans: list[tuple[float, float]], max_s: 
     return median_f0(x, sr)
 
 
-def roster_gender(real: str | None, workdir: str | Path | None = None) -> str | None:
-    """名冊（用本名找）這個人有填性別就回傳「男」「女」。09-30：名冊拿掉代號欄後改用本名找（以前用代號找，永遠找不到）。"""
+def _gender_word(v: str | None) -> str | None:
+    """名冊性別欄的值 → 「男」「女」。認 F／Female／女性／女（開頭是女）、M／Male／男性／男，不分大小寫、去空白；認不得回 None。"""
+    g = re.sub(r"\s+", "", v or "").lower()
+    if g in ("f", "female") or g.startswith("女"):
+        return "女"
+    if g in ("m", "male") or g.startswith("男"):
+        return "男"
+    return None
+
+
+def roster_gender(real: str | None, workdir: str | Path | None = None, cache: dict | None = None) -> str | None:
+    """名冊（用本名找）這個人有填性別就回傳「男」「女」。09-30：名冊拿掉代號欄後改用本名找（以前用代號找，永遠找不到）。
+    欄位有值但認不得（例如「不詳」）當沒填。`cache`：一次呼叫範圍內的快取 dict（逐列問的呼叫端傳同一個，名冊 CSV 只讀一次）。"""
     from bookclub import csvfile, handoff
 
     if not real:
         return None
 
     # 33 號設計 #259：有設定快照先讀快照（跟交接那台一致），快照沒有這個人再查本機名冊（審查 M4）
-    for path in handoff.setting_paths(workdir, "名冊.csv"):
-        if not path.is_file():
-            continue
-        for r in csvfile.read_rows(path):   # 10-03 第九批 #35：Excel 另存的 Big5 也讀得了
+    if cache is not None and "roster_rows" in cache:
+        files = cache["roster_rows"]
+    else:
+        files = [list(csvfile.read_rows(p)) for p in handoff.setting_paths(workdir, "名冊.csv") if p.is_file()]   # 10-03 第九批 #35：Excel 另存的 Big5 也讀得了
+        if cache is not None:
+            cache["roster_rows"] = files
+    for rows in files:
+        for r in rows:
             names = [(r.get("中文名") or "").strip()] + [x.strip() for x in re.split(r"[、,，/]", r.get("其他寫法") or "")]
             if real in [n for n in names if n]:
-                g = (r.get("性別") or "").strip()
-                return "男" if g.startswith("男") else "女" if g.startswith("女") else None
+                return _gender_word(r.get("性別"))
     return None
 
 

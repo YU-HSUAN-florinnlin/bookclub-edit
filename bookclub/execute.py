@@ -238,7 +238,30 @@ def precheck(workdir: str | Path) -> dict:
     if not any(dec["開始前確認"].values()):
         notes.append("第 3 步還沒覆核：照第 1 步的建議做（名字整句換掉、學員全部重念、建議刪除的段落不刪）")
     return {"可以開始": not missing, "缺": missing, "缺明細": detail, "提醒": notes, "缺代號": len(lack_codes),
+            "缺代號人名": _no_code_people(workdir, lack_codes),   # 1204-1（#326）：第 4 步開始前的確認視窗一個一個列出來
             "硬碟": {"可用GB": round(disk, 1) if disk is not None else None, "需要GB": need}}
+
+
+def _no_code_people(workdir: Path, lack_codes: list[str]) -> list[str]:
+    """第 4 步確認視窗列的人名（只讀、只列名字、去重）：沒代號的名冊人名（`epcodes.missing`）＋③ 名冊外、
+    還沒決定（或選了換成代號卻沒代號）、又沒全落在刪除段落、會被念出來的名字。算不出來就只列前者。"""
+    from bookclub import personnames, review
+    from bookclub import turns as turns_mod
+
+    out = set(lack_codes)
+    try:
+        dec = review.load_decisions(workdir)
+        cuts = [(c["start"], c["end"]) for c in dec["刪除段落"] if c.get("狀態") != "還原"]
+        tdata = wd.read_json(turns_mod.turns_path(workdir), default={}) or {}
+        chosen = {p["本名"] for p in tdata.get("學員", {}).values() if p.get("本名")}
+        for u in personnames.mentioned(workdir, chosen, cuts):
+            if u.get("名冊上的人") or u.get("② 已決定") or u.get("都在刪除段落"):
+                continue
+            if not u.get("做法") or (u["做法"] == "換成代號" and not u.get("代號")):
+                out.add(u["名字"])
+    except Exception:  # noqa: BLE001 — 讀不到人名清單就只列名冊上的人（人名清單沒跑成功另有提醒）
+        pass
+    return sorted(out)
 
 
 # ---------- 開始前總檢查（10-01 宇軒 7-5，只讀） ----------

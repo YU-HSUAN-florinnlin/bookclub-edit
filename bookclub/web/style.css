@@ -549,6 +549,9 @@ dialog.rv-confirm p { margin: 0 0 10px; line-height: 1.6; font-size: 15px; }
 dialog.rv-confirm button.primary { background: var(--fg); color: var(--bg); border: 1px solid var(--fg); font-weight: 600; }
 dialog.rv-confirm button.ghost { background: transparent; color: var(--fg); border: 1px solid var(--muted); }
 
+.ui-dialog-more summary { cursor: pointer; color: var(--muted); }
+.ui-dialog-more p { margin: 6px 0 0; font-size: 14px; }
+
 /* 10-15 宇軒驗證回饋：第 5 步舊的霧化預覽樣式（.fc-preview 的 blur）整段拿掉——畫面早就不用（§6.8），
    卻撞到卡片上那一行字的 class，讓要念的字變模糊 */
 

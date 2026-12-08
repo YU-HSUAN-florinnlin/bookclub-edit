@@ -433,10 +433,11 @@ def test_success_toasts():
     assert "right: 16px" in css[i:i + 200] and "bottom: 16px" in css[i:i + 200]   # 右下角，不擋左下角齒輪
     cards = (WEB / "cards.js").read_text(encoding="utf-8")
     rv = (WEB / "review.js").read_text(encoding="utf-8")
-    assert len(re.findall(r"uiToast\(", cards + rv)) == 8   # 7 處成功通知＋1022-1 審查決定的「每位學員都已經是…了」
-    i = rv.index('apiPost("/api/codes/auto"')
-    block = rv[i:i + 700]
-    assert 'if (r["代號不夠"]) uiAlert(' in block and "剩下的請自己打一個" in block and "else uiToast(" in block
+    assert len(re.findall(r"uiToast\(", cards + rv)) == 10   # 7 處成功通知＋1022-1 審查決定的「每位學員都已經是…了」＋1204-1（#326）重新檢查代號 2 則
+    i = rv.index("function rvAutoResultShow")   # 1204-1（#326）：自動配的結果訊息搬到共用函式（②③ 與第 4 步共用）
+    block = rv[i:i + 1600]
+    assert 'if (!blank.length && !r["代號不夠"]) { uiToast(' in block and "return uiAlert(" in block and "請自己選一個" in block
+    assert 'await rvAutoResultShow(r)' in rv[rv.index('apiPost("/api/codes/auto"'):][:300]
     i = rv.index('apiPost("/api/codes/convert"')
     block = rv[i:i + 700]
     assert 'r["還剩"].length) uiAlert(' in block and "else uiToast(msg)" in block
@@ -952,6 +953,289 @@ def test_step3_ux_1025_2():
     assert filters and all(n != "0" or f == "全部" for f, n in filters), filters      # 0 筆的分頁不顯示
     assert 'data-f="還沒確認"' in v["chosen"]                                         # 目前選中的就算變 0 也留著
     assert v["card"].count("data-cv-pad") == 1 and "第 " in v["card"] and "筆</span>" in v["card"]
+
+
+def _run_step3_js(prog: str) -> dict:
+    """用 node 的假瀏覽器（tests/web_harness.js）載入第 3 步程式，跑 prog（可用 setup()、H.log），回傳它 return 的東西。"""
+    import json, subprocess, tempfile
+    import test_cards_snapshot as cs
+    spec = cs._scenarios(cs._items())[0]
+    spec["情境"] = [{"名稱": "x", "程式": prog}]
+    d = Path(tempfile.mkdtemp())
+    (d / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    out = subprocess.run([cs.NODE, str(cs.HARNESS), ",".join(str(WEB / f) for f in cs.STEP3_FILES), str(d / "spec.json")],
+                         capture_output=True, text=True, check=True)
+    v = json.loads(out.stdout)["x"]
+    assert "錯誤" not in v, v
+    return v
+
+
+def test_code_gender_ui_1204_1():
+    """1204-1（#326）代號依性別配對：依據標籤、聲線性別提示、AI 推測灰字、自動配結果視窗、「依性別重新檢查英文名」、第 4 步列出沒代號的人名。"""
+    rv = (WEB / "review.js").read_text(encoding="utf-8")
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    ex = (REPO_ROOT / "bookclub" / "execute.py").read_text(encoding="utf-8")
+    # 第 4 步：確認視窗的按鈕固定文字、列出人名、後端給人名清單；畫面不寫「網頁」
+    assert 'ok: "這幾位照原聲念本名"' in app and 'pre["缺代號人名"]' in app and '"缺代號人名": _no_code_people(workdir, lack_codes)' in ex
+    # 重新檢查的點按流程在 test_code_recheck_flow_1204_1 用節點假瀏覽器實跑
+    assert 'ok: "照這樣換"' in rv and "沒有需要換的" in rv
+    if not NODE:
+        print("（沒有 node，略過）")
+        return
+    prog = """
+      setup();
+      const d = rv.data;
+      d["自動配依據"] = {"小美": "名冊", "阿明": "AI 推測"};
+      d["聲線性別不一致"] = {"學員1": "代號是女名，聲線是男聲"};
+      const p = (d["學員"] || {});
+      const first = Object.keys(p)[0];
+      d["聲線性別不一致"] = {[first]: "代號是女名，聲線是男聲"};
+      const tags = [rvAutoTag("名冊", "t"), rvAutoTag("", "t"), rvAutoTag("AI 推測", "t")];
+      const row = (extra) => rvNameRowHtml(Object.assign({"名字": "阿華", "是誰": "家人", "次數": 2, "刪除段落外次數": 2, "老師說": 2, "學員說": 0,
+        "第一次": 1, "做法": null, "代號": null, "已決定": false, "② 已決定": false}, extra));
+      const ai = row({"AI 推測性別": "女"}), aiRoster = row({"AI 推測性別": "女", "名冊上的人": true}), none = row({}), unsure = row({"AI 推測性別": "不確定"});
+      const auto = row({"做法": "換成代號", "代號": "莎拉", "已決定": true, "自動配": true, "自動配依據": "AI 推測"});
+      const old = row({"做法": "換成代號", "代號": "莎拉", "已決定": true, "自動配": true});
+      const two = rvPrepPeopleHtml();
+      H.log.length = 0;
+      await rvAutoResultShow({"②": 1, "③": 2, "代號不夠": true, "留白": ["小美", "阿明"], "留白原因": {"小美": "沒依據", "阿明": "女名用完"}}, "代號");
+      const blankLog = JSON.stringify(H.log);
+      H.log.length = 0;
+      await rvAutoResultShow({"②": 1, "③": 2, "代號不夠": false, "留白": []}, "代號");
+      const okLog = JSON.stringify(H.log);
+      rv.prepTab = "名字";
+      const btn3 = rvAutoHtml({recheck: true}), btn2 = rvAutoHtml();
+      const msg = rvRecheckMessage({"清單": [{"本名": "小美", "舊": "亞當", "新": "莎拉", "性別": "女", "依據": "名冊"}],
+        "保留": [{"本名": "阿明", "代號": "尼克", "原因": "沒依據"}]});
+      return {tags, ai, aiRoster, none, unsure, auto, old, two, blankLog, okLog, btn3, btn2, msg, first};"""
+    v = _run_step3_js(prog)
+    assert "自動配・名冊" in v["tags"][0] and ">自動配</span>" in v["tags"][1] and "自動配・AI 推測" in v["tags"][2]
+    assert "AI 推測：女" in v["ai"] and "AI 推測" not in v["aiRoster"] and "AI 推測" not in v["none"] and "AI 推測" not in v["unsure"]
+    assert "自動配・AI 推測" in v["auto"] and ">自動配</span>" in v["old"]
+    assert "代號是女名，聲線是男聲" in v["two"] and "rv-voicemismatch" in v["two"]
+    assert "網頁" not in v["msg"] + v["btn3"]
+    assert "id=\"rv-recheck\"" in v["btn3"] and "依性別重新檢查英文名" in v["btn3"] and "rv-recheck" not in v["btn2"]
+    assert "莎拉" in v["msg"] and "亞當 → 莎拉" in v["msg"] and "性別沒有依據" in v["msg"] and "尼克" in v["msg"]
+    blank, ok = v["blankLog"], v["okLog"]
+    assert "alert" in blank and "小美：性別沒有依據" in blank and "阿明：女名用完" in blank and "女名用完了" in blank and "toast" not in blank.lower()
+    assert "不喜歡的直接改" in ok and "alert" not in ok
+
+
+def test_code_recheck_flow_1204_1():
+    """1204-1（#326 審查後）：「依性別重新檢查英文名」在節點假瀏覽器實跑：點按鈕→預覽→確認→套用（帶預覽清單）；
+    變了→用最新預覽重新確認；空清單；只有保留；補性別失敗；警告與要再看；意外錯誤句尾；按鈕「檢查中…」；留白原因白話。"""
+    if not NODE:
+        print("（沒有 node，略過）")
+        return
+    prog = """
+      setup();
+      const REAL = {"本名": "小美", "舊": "亞當", "新": "莎拉", "性別": "女", "依據": "名冊", "文字命中": 3, "原文本來就有": 2,
+        "部分格子不換": true, "不換格數": 2, "要再看格數": 3};
+      const KEEP = [{"本名": "阿明", "代號": "尼克", "原因": "這個代號有人手動用了"}, {"本名": "小華", "代號": "麥斯", "原因": "沒依據"}];
+      const posts = [];
+      let script = [];
+      let state = null;   // 點按鈕那一刻按鈕的狀態
+      const run = async (responses, confirmAns) => {
+        H.log.length = 0; posts.length = 0; script = responses.slice(); H.confirm = confirmAns !== false;
+        apiPost = async (url, body) => { posts.push([url, H.clone(body)]); const r = script.shift(); if (r instanceof Error) throw r; return H.clone(r); };
+        rvReload = async () => { H.log.push(["reload"]); };
+        H.listeners.length = 0;
+        const root = H.makeEl("div", {}, "");
+        root.innerHTML = rvAutoHtml({recheck: true});
+        const btn = root.querySelector("#rv-recheck");
+        btn.textContent = "依性別重新檢查英文名";
+        rvBindPrep(root);
+        const l = H.listeners.find((x) => x.el.id === "rv-recheck");
+        const p = l.fn({});
+        state = [btn.disabled, btn.textContent];   // 同步看：已經停用、字改成檢查中
+        await p;
+        return {log: H.log.map((x) => x.join(" ")).join("\\n"), posts: H.clone(posts), after: [btn.disabled, btn.textContent], state};
+      };
+      const out = {};
+      // 1. 一般：預覽 → 確認 → 套用（帶清單）→ 通知 → reload
+      out.normal = await run([{"清單": [REAL], "保留": KEEP}, {"ok": true, "已換": 1, "備份": "備份/x"}]);
+      // 2. 取消確認：只有預覽、沒有套用
+      out.cancel = await run([{"清單": [REAL], "保留": []}], false);
+      // 3. 空清單、沒保留：toast
+      out.empty = await run([{"清單": [], "保留": []}]);
+      // 4. 只有保留：要按知道了的視窗，白話原因
+      out.keepOnly = await run([{"清單": [], "保留": KEEP}]);
+      // 5. 變了：第一次套用回 變了＋最新預覽（新清單）→ 再確認 → 再套用
+      const REAL2 = Object.assign({}, REAL, {"新": "蘇菲"});
+      out.changed = await run([{"清單": [REAL], "保留": []}, {"ok": false, "變了": true, "清單": [REAL2], "保留": []}, {"ok": true, "已換": 1, "備份": "b"}]);
+      // 6. 變了之後變成空的
+      out.changedEmpty = await run([{"清單": [REAL], "保留": []}, {"ok": false, "變了": true, "清單": [], "保留": []}]);
+      // 7. 補性別失敗＋警告＋要再看
+      out.warn = await run([{"清單": [REAL], "保留": [], "補性別失敗": true}, {"ok": true, "已換": 1, "備份": "b", "警告": "代號表紀錄沒更新", "要再看": [{"id": "T1", "欄位": "文字", "處數": 2}, {"id": "T1", "欄位": "建議稿", "處數": 1}, {"id": "T2", "處數": 1}]}]);
+      // 8. 意外錯誤：句尾補通知開發者；一般錯誤不補
+      const e1 = Object.assign(new Error("寫檔失敗"), {data: {"意外": true}});
+      out.err = await run([{"清單": [REAL], "保留": []}, e1]);
+      out.err2 = await run([Object.assign(new Error("找不到工作區"), {data: {}})]);
+      return out;"""
+    v = _run_step3_js(prog)
+    n = v["normal"]
+    assert [p[1].get("套用") for p in n["posts"]] == [False, True], n["posts"]
+    assert n["posts"][1][1]["清單"] == [{"本名": "小美", "舊": "亞當", "新": "莎拉"}]   # 套用帶預覽清單（只有三欄）
+    assert n["state"] == [True, "檢查中…"] and n["after"] == [False, "依性別重新檢查英文名"], (n["state"], n["after"])
+    assert "小美：亞當 → 莎拉" in n["log"] and "有 3 段要你自己看" in n["log"] and "換之前會自動備份" in n["log"]
+    assert "格子" not in n["log"] and "字串" not in n["log"] and "代號需要" not in n["log"]
+    assert "這個英文名有人手動用了" in n["log"] and "性別沒有依據" in n["log"] and "toast 換好了：1 位" in n["log"] and "reload" in n["log"]
+    assert len(v["cancel"]["posts"]) == 1 and "reload" not in v["cancel"]["log"]
+    assert len(v["empty"]["posts"]) == 1 and "toast 沒有需要換的" in v["empty"]["log"] and "confirm" not in v["empty"]["log"]
+    k = v["keepOnly"]["log"]
+    assert "alert" in k and "阿明（尼克）：這個英文名有人手動用了" in k and "小華（麥斯）：性別沒有依據" in k and "toast" not in k and "confirm" not in k
+    c = v["changed"]
+    assert [p[1].get("套用") for p in c["posts"]] == [False, True, True] and c["posts"][2][1]["清單"][0]["新"] == "蘇菲"
+    assert c["log"].count("confirm") == 2 and "蘇菲" in c["log"] and "錯誤" not in c["log"] and "toast 換好了" in c["log"]
+    ce = v["changedEmpty"]
+    assert ce["log"].count("confirm") == 1 and "toast 沒有需要換的" in ce["log"] and "reload" not in ce["log"]
+    w = v["warn"]["log"]
+    assert "性別補問失敗，沒補到的人會列在不換" in w and "代號表紀錄沒更新" in w and "有 2 筆請你到第 3 步" in w and "alert" in w
+    assert "筆請你到第 3 步" not in n["log"]   # 後端沒回 `要再看` 就不寫「已標」
+    assert "請將錯誤訊息通知開發者。" in v["err"]["log"] and "寫檔失敗" in v["err"]["log"]
+    assert "找不到工作區" in v["err2"]["log"] and "通知開發者" not in v["err2"]["log"]
+    assert v["err"]["after"] == [False, "依性別重新檢查英文名"]
+
+
+def test_code_auto_error_tail_and_why_map_1204_1():
+    """1204-1（#326 審查後）：後端實際的留白原因字串全部對應成白話；「沒有配成」意外錯誤句尾補通知開發者。"""
+    if not NODE:
+        print("（沒有 node，略過）")
+        return
+    prog = """
+      setup();
+      const raw = ["沒依據", "兩邊判斷不一樣", "女名用完", "男名用完", "這個代號有人手動用了", "代號還有別人在用"];
+      const why = {}; raw.forEach((x, i) => { why["人" + i] = x; });
+      H.log.length = 0;
+      await rvAutoResultShow({"②": 0, "③": 0, "代號不夠": true, "留白": Object.keys(why), "留白原因": why}, "代號");
+      const msg = H.log.map((x) => x.join(" ")).join("\\n");
+      apiPost = async () => { throw Object.assign(new Error("壞掉了"), {data: {"意外": true}}); };
+      rvReload = async () => {};
+      H.log.length = 0; H.listeners.length = 0;
+      const root = H.makeEl("div", {}, ""); root.innerHTML = rvAutoHtml();
+      rvBindPrep(root);
+      await H.listeners.find((x) => x.el.id === "rv-autocode").fn({});
+      return {msg, err: H.log.map((x) => x.join(" ")).join("\\n"), map: raw.map(rvWhy)};"""
+    v = _run_step3_js(prog)
+    assert v["map"] == ["性別沒有依據", "聲音跟 AI 推測不一樣", "女名用完了", "男名用完了", "這個英文名有人手動用了", "這個英文名還有別人在用"]
+    for line in ("人0：性別沒有依據", "人1：聲音跟 AI 推測不一樣", "人2：女名用完了", "人3：男名用完了", "人4：這個英文名有人手動用了", "人5：這個英文名還有別人在用"):
+        assert line in v["msg"], line
+    assert "沒依據" not in v["msg"].replace("性別沒有依據", "") and "兩邊判斷不一樣" not in v["msg"]
+    assert "壞掉了請將錯誤訊息通知開發者。" in v["err"]
+
+
+def test_recheck_confirm_shows_context_1204_1():
+    """1204-1（#326 第二輪）：確認視窗列出會換、不換各前 3 處上下文；上下文有 HTML 字元、換行、「• 」時，
+    用 ui.js 真的排版函式畫出來仍是純文字，不會多出項目。"""
+    import json, subprocess
+    if not NODE:
+        print("（沒有 node，略過）")
+        return
+    prog = """
+      setup();
+      const R = {"清單": [{"本名": "小美", "舊": "亞當", "新": "莎拉", "性別": "女", "依據": "名冊", "文字命中": 4, "原文本來就有": 1, "部分格子不換": true, "不換格數": 1, "要再看格數": 1,
+        "上下文": ["甲<img src=x>【亞當】&乙", "第二\\n• 假項目【亞當】", "第三【亞當】", "第四【亞當】"], "不換的上下文": ["他拿【亞當】的蘋果"]}], "保留": []};
+      return {main: rvRecheckMessage(R), msg: rvRecheckDetail(R)};"""
+    got = _run_step3_js(prog)
+    msg = got["msg"]
+    assert "【" not in got["main"] and "有 1 段要你自己看" in got["main"]
+    assert "會換：…甲<img src=x>【亞當】&乙…" in msg and "第三【亞當】" in msg and "第四" not in msg
+    assert "不自動換：…他拿【亞當】的蘋果…" in msg and "第二 • 假項目【亞當】" in msg
+    ui = (WEB / "ui.js").read_text(encoding="utf-8")
+    at = ui.index("function uiParas(")
+    fn = ui[at:ui.index("\n}\n", at) + 3]
+    script = ("const el = (tag) => ({tag, kids: [], textContent: '', appendChild(k) { this.kids.push(k); }});\n"
+              "const document = {createElement: el, createDocumentFragment: () => el('frag')};\n" + fn
+              + f"console.log(JSON.stringify(uiParas({json.dumps(msg, ensure_ascii=False)})));")
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True, timeout=30)
+    tree = json.loads(out.stdout)
+    items = [li["textContent"] for k in tree["kids"] if k["tag"] == "ul" for li in k["kids"]]
+    paras = [k["textContent"] for k in tree["kids"] if k["tag"] == "p"]
+    assert not items, items
+    assert any("甲<img src=x>【亞當】&乙" in t for t in paras) and {k["tag"] for k in tree["kids"]} == {"p"}
+
+
+def test_blank_reason_under_student_1204_1():
+    """1204-1（#326 第二輪）：② 選本名後配不到代號（回應有 `留白原因`）→ 那一位底下一行灰字；配到、換人、有代號了就不顯示。"""
+    if not NODE:
+        print("（沒有 node，略過）")
+        return
+    prog = """
+      setup();
+      const name = Object.keys(rv.data["學員"]).find((n) => !rv.data["學員"][n]["都會刪掉"]);
+      rv.data["這一集代號"] = {};
+      let reply = {};
+      apiPost = async () => H.clone(reply);
+      let real = null;
+      rvReload = async () => { rv.data["學員"][name]["本名"] = real; };
+      const pick = async (who, res) => {
+        real = who; reply = Object.assign({"ok": true, "本名": who}, res);
+        H.listeners.length = 0;
+        const root = H.makeEl("div", {}, ""); root.innerHTML = rvPrepPeopleHtml();
+        rvBindPrep(root);
+        const l = H.listeners.find((x) => x.el.className.includes("rv-real") && x.el.dataset.person === name);
+        l.el.value = who;
+        await l.fn({});
+        return rvPrepPeopleHtml();
+      };
+      const blank = await pick("小美", {"留白原因": "沒依據"});
+      rv.data["這一集代號"] = {"小美": "莎拉"};
+      const coded = rvPrepPeopleHtml();
+      rv.data["這一集代號"] = {};
+      const ok = await pick("阿明", {});
+      return {blank, coded, ok};"""
+    v = _run_step3_js(prog)
+    assert v["blank"].count("rv-blankwhy") == 1 and "沒有自動配代號：性別沒有依據" in v["blank"]
+    assert "rv-blankwhy" not in v["coded"] and "rv-blankwhy" not in v["ok"]
+
+
+def test_initial_blank_popup_once_1204_1():
+    """1204-1（#326 第二輪）：進第 3 步第一次自動配有留白 → 要按「知道了」的視窗列出人名與白話原因；
+    已經配過（旗標立了）再開第 3 步不再跳。實跑 renderReview。"""
+    if not NODE:
+        print("（沒有 node，略過）")
+        return
+    prog = """
+      setup();
+      const data = H.clone(rv.data);
+      navSubWant = null;   // app.js 的全域（harness 不載 app.js）
+      let done = false;
+      apiGet = async () => Object.assign(H.clone(data), {"代號開始前已配": done, "AI執行中": false});
+      apiPost = async (url) => {
+        H.log.push(["POST", url]);
+        if (url !== "/api/codes/initial") return {};
+        done = true;
+        return {"ok": true, "③": 0, "留白": ["小美", "阿明"], "留白原因": {"小美": "沒依據", "阿明": "兩邊判斷不一樣"}};
+      };
+      const open = async () => { H.log.length = 0; await renderReview(); return H.log.map((x) => x.join(" ")).join("\\n"); };
+      return {first: await open(), second: await open()};"""
+    v = _run_step3_js(prog)
+    assert "alert 有 2 位沒配到英文名" in v["first"] and "小美：性別沒有依據" in v["first"] and "阿明：聲音跟 AI 推測不一樣" in v["first"]
+    assert "/api/codes/initial" not in v["second"] and "沒配到" not in v["second"]
+
+
+def test_precheck_lists_undecided_names_outside_roster_1204_1():
+    """1204-1（#326 審查後）：第 4 步確認視窗的人名清單也併入 ③ 名冊外、還沒決定的名字（唯讀、去重、只列名字）；
+    選了換成代號的、不用處理的不列；算不出來不丟例外。"""
+    import json
+    import test_people_rescan as T
+    from bookclub import execute, personnames
+
+    w = T._make()
+    pp = personnames.people_path(w)
+    d = json.loads(pp.read_text(encoding="utf-8"))
+    base = {"其他寫法": [], "說明": "", "句子": [], "次數": 1, "老師說": 1, "學員說": 0, "第一次": 10.0}
+    d["人名"] = [{"id": "P000", "名字": "老李", "是誰": "家人", **base}, {"id": "P001", "名字": "阿伯", "是誰": "家人", **base},
+               {"id": "P002", "名字": "大雄", "是誰": "家人", **base}]
+    pp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    pre = execute.precheck(w)
+    names = pre["缺代號人名"]
+    assert {"老李", "阿伯", "大雄"} <= set(names) and names == sorted(set(names)), names
+    # 大雄選「不用處理」＝決定了、照原聲，不列（這是人的決定，不是漏掉）
+    dec = {"大雄": {"做法": "不用處理", "代號": None, "同一人": None}, "阿伯": {"做法": "換成代號", "代號": "尼克", "同一人": None}}
+    personnames.decisions_path(w).write_text(json.dumps(dec, ensure_ascii=False), encoding="utf-8")
+    names2 = execute.precheck(w)["缺代號人名"]
+    assert "大雄" not in names2 and "阿伯" not in names2 and "老李" in names2, names2
 
 
 if __name__ == "__main__":

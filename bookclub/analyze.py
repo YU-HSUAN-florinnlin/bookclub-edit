@@ -325,7 +325,7 @@ def run_analyze(
         try:   # 10-07：③ 名冊上的人先自動配一次代號（依名冊性別、不撞名；算決定好，第 3 步標「自動配」）
             from bookclub import epcodes
 
-            r = epcodes.auto_initial(workdir)
+            r = epcodes.auto_initial(workdir, later=True)   # 12-04 #326：留白等進第 3 步再通知
             if r.get("③"):
                 print(f"[分析一條龍] 名冊上被提到的人先自動配了 {r['③']} 個代號（第 3 步可以改）")
         except Exception as exc:  # 配不成不擋分析，進第 3 步會再配

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import functools
+import re
 import threading
 from pathlib import Path
 
@@ -58,13 +59,20 @@ def _locked(fn):
 NEW_CODES_F = (("安娜", "Anna"), ("貝拉", "Bella"), ("克洛伊", "Chloe"), ("黛西", "Daisy"), ("艾瑪", "Emma"),
                ("費歐娜", "Fiona"), ("漢娜", "Hannah"), ("艾瑞絲", "Iris"), ("賈斯敏", "Jasmine"), ("潔西", "Jessie"),
                ("茱莉亞", "Julia"), ("凱特", "Kate"), ("蘿拉", "Laura"), ("露西", "Lucy"), ("米亞", "Mia"),
-               ("妮娜", "Nina"), ("蘿絲", "Rose"), ("露比", "Ruby"))
+               ("妮娜", "Nina"), ("蘿絲", "Rose"), ("露比", "Ruby"),
+               # 12-04 #326：新增的一律兩個字（原有三字名不動；加在尾端，現有順序不動）
+               ("莎拉", "Sara"), ("蘇菲", "Sophie"), ("艾咪", "Amy"), ("溫蒂", "Wendy"), ("柔伊", "Zoe"),
+               ("緹娜", "Tina"), ("艾拉", "Ella"), ("瑪莉", "Mary"), ("蕾拉", "Layla"),
+               ("海倫", "Helen"), ("琳達", "Linda"), ("瑞秋", "Rachel"), ("雪莉", "Shirley"))
 NEW_CODES_M = (("傑克", "Jack"), ("湯姆", "Tom"), ("大衛", "David"), ("麥可", "Michael"), ("亨利", "Henry"),
-               ("凱文", "Kevin"), ("安迪", "Andy"), ("馬克", "Mark"), ("里歐", "Leo"), ("山姆", "Sam"), ("保羅", "Paul"))
+               ("凱文", "Kevin"), ("安迪", "Andy"), ("馬克", "Mark"), ("里歐", "Leo"), ("山姆", "Sam"), ("保羅", "Paul"),
+               ("亞當", "Adam"), ("尼克", "Nick"), ("麥斯", "Max"), ("威爾", "Will"), ("傑森", "Jason"),
+               ("路克", "Luke"), ("東尼", "Tony"), ("約翰", "John"))
 CODE_POOL_F = tuple(c for c, _ in NEW_CODES_F)
 CODE_POOL_M = tuple(c for c, _ in NEW_CODES_M)
 CODE_POOL = CODE_POOL_F + CODE_POOL_M
 OLD_TO_NEW = {en: zh for zh, en in NEW_CODES_F + NEW_CODES_M}
+CODE_EN = {zh: en.lower() for zh, en in NEW_CODES_F + NEW_CODES_M}   # 12-04 #326：撞名檢查看英文用
 # 10-02 之前選單上的英文名（換代號、總檢查找「要念的文字裡還有舊英文代號」用）
 _OLD_POOL = (
     "Amy", "Anna", "Bella", "Chloe", "Claire", "Daisy", "Ella", "Emma", "Fiona", "Grace", "Hannah", "Iris", "Ivy",
@@ -73,7 +81,9 @@ _OLD_POOL = (
     "Adam", "Ben", "Chris", "Daniel", "David", "Eric", "Frank", "Henry", "Ian", "Jack", "Jason", "Kevin", "Leo",
     "Mark", "Max", "Nick", "Oscar", "Paul", "Ray", "Sam", "Tom", "Victor", "Will",
 )
-OLD_CODE_POOL = tuple(sorted(set(_OLD_POOL) | set(OLD_TO_NEW)))
+# 12-04 #326 審查：偵測殘留只認 10-02 之前選單上真的出現過的英文（含當時的 NEW_CODES 對照，前 18 個女名、前 11 個男名）；
+# 這次新增的 Mary、John、Tony、Luke、Sophie、Layla 是一般英文名，老師文字裡有也不算舊代號。`suggest_chinese` 仍可對得上新增的。
+OLD_CODE_POOL = tuple(sorted(set(_OLD_POOL) | {en for _, en in NEW_CODES_F[:18] + NEW_CODES_M[:11]}))
 
 
 def suggest_chinese(code: str | None) -> str | None:
@@ -437,7 +447,8 @@ def propagate(workdir: str | Path, codes: dict[str, str] | None = None) -> dict:
         if before is None and snapshot_path(workdir).parent.is_dir():
             wd.write_json(snapshot_path(workdir), now)
         return result
-    moves = [(old, now[real]) for real, old in before.items() if old and now.get(real) and now[real] != old]
+    # 12-04 #326：同一人的幾個寫法（別名）共用一個代號，同一組 (舊→新) 只算一次，不然會被當成「兩個人共用舊代號」不敢換
+    moves = list(dict.fromkeys((old, now[real]) for real, old in before.items() if old and now.get(real) and now[real] != old))
     olds = [o for o, _ in moves]
     still = set(now.values())
     swap = {o: n for o, n in moves if o not in still and olds.count(o) == 1}
@@ -573,32 +584,34 @@ def missing(workdir: str | Path) -> list[str]:
 def auto_assign(workdir: str | Path) -> dict:
     """「幫還沒代號的自動配」：② 選了本名的學員、③ 名冊上的人（沒選不用處理／不是名字）還沒代號的，
     配這一集還沒用過的代號。② 的寫進右欄，③ 的寫成「換成代號」決定。
-    10-07：依性別從女生／男生名單配（名冊性別＞第 1 步聲音推測；沒把握的兩邊都可以）、跟名字撞的不配、
-    配上的都算決定好，畫面標「自動配」（人改了就拿掉）。"""
+    10-07：依性別從女生／男生名單配、跟名字撞的不配、配上的都算決定好，畫面標「自動配」（人改了就拿掉）。
+    12-04 #326：性別看 `code_gender`（名冊＞聲音＞AI 推測）；沒依據的不配（留白）、名單用完的不拿另一性別遞補（留白）。
+    回傳 {ok, ②, ③, 代號不夠, 留白: [本名], 留白原因: {本名: 沒依據｜兩邊判斷不一樣｜女名用完｜男名用完}, 依據: {本名: 依據}}。"""
     from bookclub import turns as turns_mod
 
     workdir = Path(workdir)
     codes = episode_codes(workdir)
     tdata = wd.read_json(turns_mod.turns_path(workdir), default={}) or {}
     two = sorted({p["本名"] for p in tdata.get("學員", {}).values() if p.get("本名") and not codes.get(p["本名"])})
-    done2, short = [], False
+    done2: list[str] = []
+    info: dict = {"留白": {}, "依據": {}}
     for real in two:
-        code = pick_code(workdir, person_gender(workdir, real)[0], codes)
+        g, basis = code_gender(workdir, real)
+        code = pick_code(workdir, g, codes)
         if not code:
-            short = True
+            info["留白"][real] = _blank_reason(g, basis)
             continue
         turns_mod.set_name_code(workdir, real, code, add_roster=False)   # 10-07 宇軒：自動配只記這一集，不動名冊
-        _mark(workdir, real, code)
+        _mark(workdir, real, code, basis)
+        info["依據"][real] = basis
         done2.append(real)
         codes = episode_codes(workdir)
-    done3 = _auto_three(workdir, codes)
+    done3 = _auto_three(workdir, codes, info)
     if done3:
         sync(workdir)
-    from bookclub import personnames
-
-    left3 = [u for u in personnames.mentioned(workdir) if u.get("名冊本名") and not u["② 已決定"] and not u["都在刪除段落"]
-             and not u["已決定"] and u["做法"] == "換成代號" and not u.get("代號")]
-    return {"ok": True, "②": len(done2), "③": len(done3), "代號不夠": short or bool(left3)}
+    why = info["留白"]
+    return {"ok": True, "②": len(done2), "③": len(done3), "代號不夠": any(v.endswith("名用完") for v in why.values()),
+            "留白": list(why), "留白原因": why, "依據": info["依據"]}
 
 
 # ---------- 10-07：選了學員是誰就自動配、依性別配、撞名檢查、「代號對照」抽屜 ----------
@@ -672,22 +685,22 @@ def clashes(workdir: str | Path) -> dict[str, list[str]]:
     for c in pool:
         if c in sp:
             out.setdefault(c, set()).add(sp[c])
+    for c, who in _clash_map(workdir).items():   # 12-04 #326：英文寫法跟代號的英文一樣也算
+        out.setdefault(c, set()).add(who)
     return {c: sorted(v) for c, v in out.items()}
 
 
-def person_gender(workdir: str | Path, real: str | None) -> tuple[str | None, str]:
-    """配代號用的性別：名冊有性別欄照名冊；沒有的話看第 1 步估的聲音（選了這個本名的學員 N 的基頻）。
-    沒把握（估不出來、離 165 Hz 太近、兩位學員 N 推測不一樣）回 (None, 原因)：兩邊名單都可以配。"""
+def _voice_gender(workdir: str | Path, real: str, ctx: dict | None = None) -> tuple[str | None, str]:
+    """本人聲音（② 選了這個本名的學員 N 的基頻）。沒把握（估不出來、離 165 Hz 太近、兩位學員 N 推測不一樣）回 (None, 原因)。
+    `ctx`：一次呼叫範圍內的快取（code_table、mentioned 每列都問，不要每列重讀檔）。"""
     from bookclub import students
     from bookclub import turns as turns_mod
 
-    if not real:
-        return None, "沒有本名"
-    g = students.roster_gender(real, workdir)
-    if g:
-        return g, "名冊性別"
-    tdata = wd.read_json(turns_mod.turns_path(Path(workdir)), default={}) or {}
-    pitch = students.load_voice_table(Path(workdir)).get("音高") or {}
+    ctx = {} if ctx is None else ctx
+    if "voice" not in ctx:
+        ctx["voice"] = (wd.read_json(turns_mod.turns_path(Path(workdir)), default={}) or {},
+                        students.load_voice_table(Path(workdir)).get("音高") or {})
+    tdata, pitch = ctx["voice"]
 
     def fresh(n: str, p: dict) -> dict | None:
         """10-07 審查：音高是照學員 N 編號存的；合併、拆開、改說話者之後這位的總秒數跟估的時候差超過 10%
@@ -708,18 +721,81 @@ def person_gender(workdir: str | Path, real: str | None) -> tuple[str | None, st
     return None, "聲音不確定" if guesses else "沒有聲音可以判斷"
 
 
+def code_gender(workdir: str | Path, real: str | None, ctx: dict | None = None) -> tuple[str | None, str]:
+    """配代號用的性別 (性別, 依據)。依據固定是：「名冊」「聲音」「AI 推測」「兩邊判斷不一樣」「沒依據」。
+    優先序：名冊「性別」欄 > 本人聲音 > AI 推測（人名清單的「性別」）；聲音與 AI 推測相反＝當作不知道。
+    沒依據（性別是 None）時自動配一律不配，也不從兩性混合名單硬挑。名冊性別欄有值但認不得，依據一樣寫「沒依據」。
+    `ctx`：一次呼叫範圍內的快取 dict（逐列問的呼叫端傳同一個進來，名冊、人名清單、音高只讀一次）。"""
+    from bookclub import personnames, students
+
+    if not real:
+        return None, "沒依據"
+    ctx = {} if ctx is None else ctx
+    g = students.roster_gender(real, workdir, ctx)
+    if g:
+        return g, "名冊"
+    v, _why = _voice_gender(workdir, real, ctx)
+    a, _awhy = personnames.ai_gender(workdir, real, ctx)
+    if v and a and v != a:
+        return None, "兩邊判斷不一樣"
+    if v:
+        return v, "聲音"
+    if a:
+        return a, "AI 推測"
+    return None, "沒依據"
+
+
+person_gender = code_gender   # 舊名字（同義別名）
+
+
+def code_pool_gender(code: str | None) -> str | None:
+    """代號是從哪一份名單發的：女名單「女」、男名單「男」，其他（自己打的、舊英文名）None。"""
+    return "女" if code in CODE_POOL_F else "男" if code in CODE_POOL_M else None
+
+
+# 12-04 #326 審查：新增兩字名的常見同音或異寫（名冊／人名清單上有人用這些寫法，也當撞名不發）
+_CODE_VARIANTS = {"莎拉": ("沙拉",), "瑪莉": ("瑪麗",), "艾咪": ("艾米",), "柔伊": ("柔依",), "蕾拉": ("蕾菈",),
+                  "蘇菲": ("蘇非",), "緹娜": ("蒂娜",), "麥斯": ("邁斯",), "傑森": ("杰森",), "路克": ("盧克",),
+                  "東尼": ("湯尼",)}
+
+
+def _clash_map(workdir: str | Path) -> dict[str, str]:
+    """代號撞名檢查：{不能發的代號: 是誰}。中文代號（含常見同音異寫）跟名字一樣、或代號的英文跟任何一個英文寫法的第一個詞
+    一樣（不分大小寫；「Sara Lin」「Sara-Lin」都算 Sara）都算。"""
+    sp = name_spellings(workdir)
+    low: dict[str, str] = {}
+    for k, v in sp.items():
+        if k.isascii():
+            first = next(iter(re.findall(r"[a-z]+", k.lower())), "")
+            if first:
+                low.setdefault(first, v)
+    out = {c: sp[c] for c in CODE_POOL if c in sp}
+    for c in CODE_POOL:
+        if c not in out:
+            v = next((sp[x] for x in _CODE_VARIANTS.get(c, ()) if x in sp), None)
+            if v:
+                out[c] = v
+    for c, en in CODE_EN.items():
+        if c not in out and en in low:
+            out[c] = low[en]
+    return out
+
+
 def pick_code(workdir: str | Path, gender: str | None, codes: dict[str, str] | None = None,
               skip: set[str] | None = None) -> str | None:
-    """從名單挑一個這一集還沒用、也不跟任何名字撞的代號。性別不知道的兩邊名單都可以；對應的名單用完回 None。"""
+    """從名單挑一個這一集還沒用、也不跟名字撞（含英文寫法）的代號。性別是 None（不知道）回 None、不從兩性混合名單挑；
+    對應性別的名單用完也回 None（不拿另一性別遞補、不重複使用）。"""
+    if gender not in ("男", "女"):
+        return None
     codes = episode_codes(workdir) if codes is None else codes
-    bad = set(codes.values()) | set(skip or ()) | set(name_spellings(workdir))
-    pool = CODE_POOL_F if gender == "女" else CODE_POOL_M if gender == "男" else CODE_POOL
-    return next((c for c in pool if c not in bad), None)
+    bad = set(codes.values()) | set(skip or ()) | set(name_spellings(workdir)) | set(_clash_map(workdir))
+    return next((c for c in (CODE_POOL_F if gender == "女" else CODE_POOL_M) if c not in bad), None)
 
 
-def _mark(workdir: Path, real: str, code: str) -> None:
+def _mark(workdir: Path, real: str, code: str, basis: str = "") -> None:
     d = _load_auto(workdir)
     d["自動配"][real] = code
+    d.setdefault("依據", {})[real] = basis   # 12-04 #326：這個代號是依什麼性別配的（名冊／聲音／AI 推測；舊檔沒有＝空字串）
     _save_auto(workdir, d)
 
 
@@ -730,6 +806,7 @@ def clear_auto(workdir: str | Path, real: str) -> None:
     workdir = Path(workdir)
     d = _load_auto(workdir)
     if d["自動配"].pop(real, None) is not None:
+        (d.get("依據") or {}).pop(real, None)
         _save_auto(workdir, d)
     dp = personnames.decisions_path(workdir)
     dec = wd.read_json(dp, default=None)
@@ -758,22 +835,51 @@ def auto_unchanged(workdir: str | Path) -> dict[str, str]:
     return out
 
 
+def auto_basis(workdir: str | Path) -> dict[str, str]:
+    """自動配、人沒改過的代號，依據的性別來源 {本名: 名冊／聲音／AI 推測}（舊檔沒記的不列）。"""
+    from bookclub import names, personnames
+
+    workdir = Path(workdir)
+    keep = auto_unchanged(workdir)
+    out = {r: b for r, b in (_load_auto(workdir).get("依據") or {}).items() if b and r in keep}
+    canon = roster_canon(names.load_roster(_setting(workdir, "名冊.csv")))
+    for name, d in (wd.read_json(personnames.decisions_path(workdir), default={}) or {}).items():
+        k = canon.get(name, name)
+        if isinstance(d, dict) and d.get("自動配") and d.get("自動配依據") and k in keep:
+            out[k] = d["自動配依據"]
+    return out
+
+
+def _blank_reason(g: str | None, basis: str) -> str:
+    """沒配到的原因（跟 auto_assign 的 `留白原因` 同一套）：沒依據／兩邊判斷不一樣／女名用完／男名用完。"""
+    return basis if not g else f"{g}名用完"
+
+
 @_locked
-def auto_for_student(workdir: str | Path, real: str | None) -> str | None:
-    """② 左欄選了學員 N 的本名之後：這個本名這一集還沒代號，就依性別挑一個配上（算決定好，標「自動配」）。"""
+def auto_for_student_why(workdir: str | Path, real: str | None) -> dict:
+    """② 左欄選了學員 N 的本名之後：這個本名這一集還沒代號，就依性別挑一個配上（算決定好，標「自動配」）。
+    回 {"代號": 配到的代號或 None, "留白原因": 沒配到的原因（沒依據／兩邊判斷不一樣／女名用完／男名用完）或 None}；
+    本來就有代號、或沒有本名＝兩個都是 None（不是留白）。"""
     from bookclub import turns as turns_mod
 
     workdir = Path(workdir)
     codes = episode_codes(workdir)
     if not real or codes.get(real):
-        return None
-    g, _why = person_gender(workdir, real)
-    code = pick_code(workdir, g, codes)
-    if not code or code in set(episode_codes(workdir).values()):   # 寫入前再確認一次還沒被用（同一把鎖裡）
-        return None
+        return {"代號": None, "留白原因": None}
+    g, basis = code_gender(workdir, real)
+    code = pick_code(workdir, g, codes)   # 性別沒依據＝None＝不配（12-04 #326）
+    if not code:
+        return {"代號": None, "留白原因": _blank_reason(g, basis)}
+    if code in set(episode_codes(workdir).values()):   # 寫入前再確認一次還沒被用（同一把鎖裡）
+        return {"代號": None, "留白原因": None}
     turns_mod.set_name_code(workdir, real, code, add_roster=False)   # 10-07 宇軒：自動配只記這一集，不動名冊
-    _mark(workdir, real, code)
-    return code
+    _mark(workdir, real, code, basis)
+    return {"代號": code, "留白原因": None}
+
+
+def auto_for_student(workdir: str | Path, real: str | None) -> str | None:
+    """同 `auto_for_student_why`，只回配到的代號（沒配到回 None；要知道為什麼留白用 `_why` 那支）。"""
+    return auto_for_student_why(workdir, real)["代號"]
 
 
 @_locked
@@ -794,11 +900,12 @@ def release_auto(workdir: str | Path, real: str | None) -> bool:
     return True
 
 
-def _auto_three(workdir: Path, codes: dict[str, str]) -> list[str]:
-    """③ 名冊上的人（沒人決定過、② 沒選、不是都在刪除段落、還沒代號）依名冊性別配代號，寫成「換成代號」＋`自動配`。"""
+def _auto_three(workdir: Path, codes: dict[str, str], info: dict | None = None) -> list[str]:
+    """③ 名冊上的人（沒人決定過、② 沒選、不是都在刪除段落、還沒代號）依性別配代號，寫成「換成代號」＋`自動配`＋`自動配依據`。
+    性別沒依據、或對應性別的名單用完的不配（留白）；`info`（有給就填）：`留白`{本名: 原因}、`依據`{本名: 依據}。"""
     from datetime import datetime
 
-    from bookclub import personnames, students
+    from bookclub import personnames
 
     done: list[str] = []
     dp = personnames.decisions_path(workdir)
@@ -806,38 +913,54 @@ def _auto_three(workdir: Path, codes: dict[str, str]) -> list[str]:
         canon = u.get("名冊本名")
         if not canon or u["② 已決定"] or u["都在刪除段落"] or u["已決定"] or codes.get(canon) or u["做法"] != "換成代號":
             continue
-        code = pick_code(workdir, students.roster_gender(canon, workdir), codes)
+        g, basis = code_gender(workdir, canon)
+        code = pick_code(workdir, g, codes)
         if not code:
-            break
+            if info is not None:
+                info.setdefault("留白", {})[canon] = _blank_reason(g, basis)
+            continue
         dec = wd.read_json(dp, default={}) or {}
-        dec[u["名字"]] = {"做法": "換成代號", "代號": code, "同一人": None, "自動配": True,
+        dec[u["名字"]] = {"做法": "換成代號", "代號": code, "同一人": None, "自動配": True, "自動配依據": basis,
                          "更新時間": datetime.now().isoformat(timespec="seconds")}
         wd.write_json(dp, dec)
         codes = episode_codes(workdir)
         done.append(u["名字"])
+        if info is not None:
+            info.setdefault("依據", {})[canon] = basis
     return done
 
 
 @_locked
-def auto_initial(workdir: str | Path) -> dict:
+def auto_initial(workdir: str | Path, later: bool = False) -> dict:
     """進第 3 步（`POST /api/codes/initial`，或第 1 步分析結束）：③ 名冊上的人自動配一次代號。
-    做過就不再做（`開始前③已配`），人後來改的不會被蓋回去。人名清單還沒有（第 1 步沒跑完）時先不做、不記旗標。"""
+    做過就不再做（`開始前③已配`），人後來改的不會被蓋回去。人名清單還沒有（第 1 步沒跑完）時先不做、不記旗標。
+    12-04 #326：`later`＝現在沒有畫面可以通知（第 1 步分析）：留白記在 `未通知留白`，下一次（進第 3 步）回一次就清掉，
+    不重新配；這段時間已經有代號的人不列。"""
     from bookclub import personnames
 
     workdir = Path(workdir)
     a = _load_auto(workdir)
     if a.get("開始前③已配"):
-        return {"ok": True, "已配過": True, "③": 0}
+        res = {"ok": True, "已配過": True, "③": 0}
+        if not later and "未通知留白" in a:
+            codes = episode_codes(workdir)
+            why = {n: w for n, w in a.pop("未通知留白").items() if not codes.get(n)}
+            _save_auto(workdir, a)
+            res.update({"留白": list(why), "留白原因": why})
+        return res
     if wd.read_json(personnames.people_path(workdir), default=None) is None \
             and not (wd.read_json(wd.names_path(workdir), default={}) or {}).get("candidates"):
         return {"ok": True, "還不能配": True, "③": 0}
-    done = _auto_three(workdir, episode_codes(workdir))
+    info: dict = {"留白": {}, "依據": {}}
+    done = _auto_three(workdir, episode_codes(workdir), info)
     a = _load_auto(workdir)
     a["開始前③已配"] = True
+    if later and info["留白"]:
+        a["未通知留白"] = info["留白"]
     _save_auto(workdir, a)
     if done:
         sync(workdir)
-    return {"ok": True, "③": len(done)}
+    return {"ok": True, "③": len(done), "留白": list(info["留白"]), "留白原因": info["留白"]}
 
 
 def code_table(workdir: str | Path) -> dict:
@@ -896,6 +1019,7 @@ def code_table(workdir: str | Path) -> dict:
     roster_canon = {r["canonical"] for r in roster}
 
     rows = []
+    gctx: dict = {}   # 每列都問性別：名冊、人名清單、音高只讀一次
     for root_, members in groups.items():
         main = next((m for m in members if m in reals), None) or next((m for m in members if m in roster_canon), members[0])
         cs = sorted({codes[m] for m in members if codes.get(m)})
@@ -912,7 +1036,7 @@ def code_table(workdir: str | Path) -> dict:
             src = "名冊上的舊代號"
         else:
             src = ""
-        g, why = person_gender(workdir, main)
+        g, why = code_gender(workdir, main, gctx)
         rows.append({"本名": main, "其他寫法": sorted(spell.get(root_, set(members)) - {main}), "代號": "、".join(cs), "學員": who,
                      "來源": src, "自動配未改過": any(pending.get(m) for m in members), "性別": g, "性別依據": why})
     rows.sort(key=lambda r: (not r["學員"], int(r["學員"][0][2:]) if r["學員"] and r["學員"][0][2:].isdigit() else 0, r["本名"]))
