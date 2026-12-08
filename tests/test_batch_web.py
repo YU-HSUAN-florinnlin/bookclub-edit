@@ -40,9 +40,9 @@ const eps = [{"路徑": "a", "大小": 4e9}, {"路徑": "b", "大小": 7.5e9}, {
 console.log(JSON.stringify([bpGB(12e9), bpGB(1.1e9), bpGB(3e5), bpGB(5e7), bpNeed(eps, new Set(["a", "b"]), 2e8), bpNeed(eps, new Set(), 2e8),
   bpSkipLine([{"名稱": "第 14 堂", "略過碼": "已交出去"}, {"名稱": "甲集", "略過碼": "未分析完"}, {"名稱": "乙集", "略過碼": "已移出"}]), bpSkipLine([{"名稱": "丙集", "略過碼": "已移出"}]),
   bpStopText({"已完成": 3, "集名": "丁集"}), bpStopText({"已完成": 4, "集名": "丁集"})[0], bpStopText(null)[0]]));""")
-    assert got == ["12 GB", "1.1 GB", "不到 1 MB", "50 MB", 11.7e9, 2e8, "第 14 堂已交給夥伴，這次不打包\n甲集分析還沒做完，這次不打包", "",
-                   ["已經打包好的 3 集會留著，也已經清掉了。", "正在打包的「丁集」會停下來，這一集不會清掉，跟按之前一樣。之後再按「全部專案打包…」，會從還沒打包的集數接著做。"],
-                   "已經打包好的 4 集會留著，也已經清掉了。", "已經打包好的 0 集會留著，也已經清掉了。"], got
+    assert got == ["12 GB", "1.1 GB", "不到 1 MB", "50 MB", 11.7e9, 2e8, "• 第 14 堂：已交給夥伴，這次不打包\n• 甲集：分析還沒做完，這次不打包", "",
+                   ["已經打包好的 3 集會留著，也已經清掉了。", "正在打包的影片專案不會清掉，之後再按「全部專案打包…」，會從還沒打包的集數接著做。"],
+                   "已經打包好的 4 集會留著，也已經清掉了。", ""], got
 
 
 def test_texts_follow_the_screens():
@@ -53,9 +53,9 @@ def test_texts_follow_the_screens():
         assert "OneDrive" not in src
     for text in ("會打包 ${n} 集，需要約", "不想打包的集數，把勾拿掉就好。", "請至少勾一集。", 
                  "回到勾選清單", "空間不夠，還沒開始打包", "請重選一個空間夠的位置，或在下面把要打包的集數勾少一點。", "全部專案打包中",
-                 "要停止全部專案打包嗎？", "已經打包好的", "跟按之前一樣", "全部專案打包好了", "這一集還在，沒有刪掉。", "存的地方空間不夠，清出空間或換個位置再試。",   # 12/4：黃框照錯誤代碼寫（bpFailLine）
+                 "要停止全部專案打包嗎？", "已經打包好的", "正在打包的影片專案不會清掉", "全部專案打包好了", "這一集還在，沒有刪掉。", "存的地方空間不夠，清出空間或換個位置再試。",   # 12/4：黃框照錯誤代碼寫（bpFailLine）
                  
-                 "再試一次", "沒有打包的", "刪掉這集", "先留著", "請把這個畫面截圖，連同打包資料夾裡的「打包紀錄.txt」一起傳給開發者。", "請把這個畫面截圖傳給開發者。", "錯誤代碼", "打開資料夾",
+                 "再試一次", "這次不打包的", "刪掉這集", "先留著", "請把這個畫面截圖，連同打包資料夾裡的「打包紀錄.txt」一起傳給開發者。", "請把這個畫面截圖傳給開發者。", "錯誤代碼", "打開資料夾",
                  "這一集還沒分析完，刪掉可以空出約", "之後要做，重新選原片再分析一次就好。"):
         assert text in BP, text
     for t in ("打包好之後，會清掉這台的影片與暫存。", "• 判斷紀錄會留著", "• 半成品都會放入打包檔中"):
@@ -117,6 +117,50 @@ def test_pick_folder_closed_or_cancelled_never_starts():
   console.log(JSON.stringify(out));
 })();""")
     assert got == [[True, "run", False, False], [True, False, False], [True, False, False], [True, False, False]], got
+
+
+def test_single_pack_choose_folder_never_starts_when_closed_left_or_cancelled():
+    """審查建議 4：單集「交接打包」的 #ho-pack handler——視窗關掉、離開頁面後回來的位置不呼叫打包開始；取消時留在視窗；選好才開始。"""
+    if not NODE:
+        return
+    m = re.search(r"    const choose = async \(\) => \{.*?\n    \};\n", HO, re.S)
+    assert m, "找不到 choose"
+    UI = (WEB / "ui.js").read_text(encoding="utf-8")
+    got = _run(_fn(UI, "uiBusyPick") + """
+const esc = (x) => String(x);
+(async () => {
+  const out = [];
+  // [回覆, 等待時視窗被關掉, 等待時離開頁面, 沒有系統視窗, 要丟錯]
+  for (const [reply, closeMidway, leave, noSys, boom] of [
+      [{"路徑": "/x"}, false, false, false, false], [{"路徑": "/x"}, true, false, false, false], [{"路徑": "/x"}, false, true, false, false],
+      [{"取消": true}, false, false, false, false], [{"退回網頁": true, "說明": "請打路徑"}, false, false, false, false],
+      [{"路徑": "/x"}, false, false, true, false], [{"路徑": "/x"}, false, false, false, true]]) {
+    const calls = [];
+    global.location = { hash: "#a" };
+    const at = "#a";
+    const d = { "系統視窗": !noSys };
+    const go = { disabled: false, textContent: "選存放位置…" };
+    const ctl = { closed: false, close() { this.closed = true; calls.push("close"); } };
+    const msg = { innerHTML: "" };
+    const typed = (t) => calls.push("typed:" + (t || ""));
+    const start = (p) => calls.push("start:" + p);
+    global.apiPost = async () => { if (closeMidway) ctl.closed = true; if (leave) location.hash = "#b"; if (boom) throw new Error("壞了"); return reply; };
+    const run = new Function("d", "ctl", "go", "at", "typed", "start", "msg", "uiBusyPick", "apiPost", "location", "esc",
+      "return (" + CHOOSE + ");");
+    await run(d, ctl, go, at, typed, start, msg, uiBusyPick, apiPost, location, esc)();
+    out.push([calls.join(","), go.disabled, go.textContent, !!msg.innerHTML]);
+  }
+  console.log(JSON.stringify(out));
+})();""".replace("CHOOSE", json.dumps(m.group(0).strip().removeprefix("const choose = ").removesuffix(";"))))
+    assert got == [["close,start:/x", False, "選存放位置…", False],
+                   ["", False, "選存放位置…", False],
+                   ["close", False, "選存放位置…", False],
+                   ["", False, "選存放位置…", False],
+                   ["close,typed:請打路徑", False, "選存放位置…", False],
+                   ["close,typed:系統的選資料夾視窗關掉了，打要存交接包的資料夾路徑：", False, "選存放位置…", False],
+                   ["close", False, "選存放位置…", True]], got
+    seg = m.group(0)
+    assert seg.index("ctl.closed || r[\"取消\"]") < seg.index("start(r[\"路徑\"])"), "先擋關掉／取消，才開始打包"
 
 
 def test_stop_ask_close_means_keep_packing():

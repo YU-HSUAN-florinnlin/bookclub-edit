@@ -439,6 +439,181 @@ def test_small5_shared_copy_between_two_early_stopped_episodes():
     assert row_b is not None, "沒有別的專案在用就列出來"
 
 
+def test_progress_counts_only_synced_bytes():
+    """12/8 宇軒在隨身碟實按：寫入先放在記憶體，進度條比實際快、停止要等幾分鐘。現在每 SYNC_BYTES 要求系統真的寫進去，
+    進度（已存位元組）只算已經寫進去的；最後一段也會寫進去再算。"""
+    from unittest import mock
+    w, video = th._teacher()
+    th._partner_stage5(w)
+    seen = []
+    holder = {}
+    real = handoff._sync
+
+    def spy(zf):
+        real(zf)
+        seen.append(holder["j"].bytes_done)
+    with mock.patch.object(handoff, "SYNC_BYTES", 50_000), mock.patch.object(handoff, "_sync", spy):
+        j = handoff.PackJob(w, Path(tempfile.mkdtemp()), handoff.STAGE5, clean=False, kind="mac", data=_DATA)
+        holder["j"] = j
+        j.run()
+    assert j.state == "已存好", (j.state, j.error, j.detail)
+    assert len(seen) >= 3, "大檔要分段寫進去"
+    assert seen == sorted(seen), "進度只會往前"
+    assert j.bytes_done == j.bytes_total, (j.bytes_done, j.bytes_total)
+    handoff._sync(object())   # 不是真的檔案也不會出錯
+
+
+def test_sync_swallows_only_unsupported_but_write_errors_stop_the_pack():
+    """審查必修 1：_sync 只吞「不支援」；空間滿了（ENOSPC）這類真的寫入錯誤照丟，打包變失敗、有代碼、這一集不清。"""
+    import errno
+    import io
+    from unittest import mock
+
+    class Fp:
+        def __init__(self, err):
+            self.err = err
+
+        def flush(self):
+            if self.err is not None:
+                raise self.err
+
+        def fileno(self):
+            return 99
+
+    class Zf:
+        def __init__(self, err):
+            self.fp = Fp(err)
+
+    for e in (AttributeError(), ValueError("closed"), io.UnsupportedOperation(), OSError(errno.EINVAL, "x"),
+              OSError(errno.ENOTSUP, "x"), OSError(errno.EOPNOTSUPP, "x")):
+        with mock.patch.object(handoff.os, "fsync", lambda fd: None):
+            handoff._sync(Zf(e))   # 不支援：不丟
+    for code in (errno.ENOSPC, errno.EIO):
+        try:
+            handoff._sync(Zf(OSError(code, "寫不進去")))
+        except OSError:
+            pass
+        else:
+            raise AssertionError(f"errno {code} 不該被吞掉")
+    # 整條：flush 丟 ENOSPC → PackJob（clean=True）失敗、有代碼、工作區沒被清
+    w, video = th._teacher()
+    th._partner_stage5(w)
+    real = handoff._sync
+    with mock.patch.object(handoff, "_sync", lambda zf: real(Zf(OSError(errno.ENOSPC, "空間滿了")))):
+        j = handoff.PackJob(w, Path(tempfile.mkdtemp()), handoff.STAGE5, clean=True, kind="mac", data=_DATA)
+        j.run()
+    assert j.state == "失敗" and j.code in ("P04", "P05"), (j.state, j.code, j.error)
+    assert handoff.moved_out(w) is None, "沒存好，不能記成已移出"
+    assert wd.video_candidates(w) or video.exists(), "影片還在"
+    assert any((w / "輸出").glob("成品_v1*")), "成品還在"
+
+
+def _scripted_batch(plan: dict, script: dict):
+    """假的 episode_plan 與 PackJob：路徑 → 現場結果。plan 值是略過碼（None＝可打包）；script 值是 存好／沒存好／停止。
+    回 (開一個 BatchJob 的函式, 還原函式)。真的 BatchJob._pack_one 照跑。"""
+    from unittest import mock
+
+    holder = {}
+
+    class FakePack:
+        def __init__(self, w, folder, stage, **kw):
+            self.w, self.state, self.code, self.error, self.detail = str(w), "等待", None, None, None
+            self.dest, self.saved, self.running = None, 0, False
+
+        def cancel(self):
+            pass
+
+        def run(self):
+            how = script[self.w]
+            if how == "停止":
+                holder["job"].cancel()
+                self.state = "停止"
+            elif how == "存好":
+                self.state = "已存好"
+            else:
+                self.state, self.code, self.error = "失敗", "P04", "存不進去"
+
+    def fake_plan(d):
+        code = plan.get(str(d))
+        return {"路徑": str(d), "名稱": Path(d).name, "打包": code is None, "段": "第3步", "種類": "只有紀錄",
+                "原因": code, "略過碼": code}
+
+    def make(paths, prev=None):
+        job = handoff.BatchJob(Path(tempfile.mkdtemp()), [Path(x) for x in paths], keep_awake=False, kind="mac", data=_DATA, prev=prev)
+        holder["job"] = job
+        return job
+
+    patches = [mock.patch.object(handoff, "episode_plan", fake_plan), mock.patch.object(handoff, "PackJob", FakePack)]
+    for pt in patches:
+        pt.start()
+    return make, lambda: [pt.stop() for pt in patches]
+
+
+def test_batch_numbers_done_this_time_and_left():
+    """審查必修 2、建議 3：後端算好「這次已完成」（進度分子）與「還沒打包」；重試時分子不累加、上一輪沒做的接過來；現場跳過不算沒打包。"""
+    # 情境一：4 集，1 存好、2 沒存好、3 按停止（4 沒碰到）→ 再試一次第 2 集，存好
+    make, undo = _scripted_batch({}, {"/e1": "存好", "/e2": "沒存好", "/e3": "停止", "/e4": "存好"})
+    try:
+        a = make(["/e1", "/e2", "/e3", "/e4"])
+        a.run()
+        d = a.to_dict()
+        assert (d["狀態"], d["這次已完成"], d["還沒打包"], d["已完成"]) == ("停止", 1, 2, 1), d
+    finally:
+        undo()
+    make2, undo_b = _scripted_batch({}, {"/e2": "存好"})   # 重試：第 2 集這次存好
+    try:
+        b = make2(["/e2"], prev=a)
+        b.run()
+        d = b.to_dict()
+        assert d["共幾集"] == 1 and d["這次已完成"] == 1, f"分子不能大於分母：{d}"
+        assert d["已完成"] == 2, "累計（停止確認視窗用）照舊"
+        assert d["還沒打包"] == 2, f"上一輪沒做的第 3、4 集要接過來：{d}"
+    finally:
+        undo_b()
+    # 情境二：重試的那一集又沒存好、又按停止 → 這次已完成 0，還沒打包仍帶著上一輪的
+    make, undo = _scripted_batch({}, {"/e1": "存好", "/e2": "存好", "/e3": "存好", "/e4": "沒存好", "/e5": "停止"})
+    try:
+        a = make(["/e1", "/e2", "/e3", "/e4", "/e5", "/e6"])
+        a.run()
+        assert (a.to_dict()["這次已完成"], a.to_dict()["還沒打包"]) == (3, 2)
+    finally:
+        undo()
+    make, undo = _scripted_batch({}, {"/e4": "停止"})
+    try:
+        b = make(["/e4"], prev=a)
+        b.run()
+        d = b.to_dict()
+        assert (d["共幾集"], d["這次已完成"], d["還沒打包"]) == (1, 0, 3), f"e4 沒做完＋e5、e6：{d}"
+    finally:
+        undo()
+    # 情境三：5 集，第 1 集現場跳過（已移出）、第 2 集存好、第 3 集按停止 → 沒做的是 e3～e5，共 3 集
+    make, undo = _scripted_batch({"/e1": "已移出"}, {"/e2": "存好", "/e3": "停止", "/e4": "存好", "/e5": "存好"})
+    try:
+        a = make(["/e1", "/e2", "/e3", "/e4", "/e5"])
+        a.run()
+        d = a.to_dict()
+        assert (d["這次已完成"], d["還沒打包"]) == (1, 3), d
+        assert not a.skipped, "已移出不列進這次不打包"
+    finally:
+        undo()
+    # 情境四：現場跳過（未分析完）也算處理過，不會被算成還沒打包；全部做完時還沒打包是 0
+    make, undo = _scripted_batch({"/e1": "已交出去"}, {"/e2": "存好"})
+    try:
+        a = make(["/e1", "/e2"])
+        a.run()
+        d = a.to_dict()
+        assert (d["狀態"], d["這次已完成"], d["還沒打包"], d["跳過"]) == ("已完成", 1, 0, 1), d
+    finally:
+        undo()
+
+
+def test_batch_web_uses_backend_numbers():
+    """前端不自己減：進度字用「這次已完成」，停止後的「還有 N 集」用後端的「還沒打包」。"""
+    js = (Path(__file__).resolve().parent.parent / "bookclub" / "web" / "batch.js").read_text(encoding="utf-8")
+    assert 'job["這次已完成"]' in js and 'job["還沒打包"]' in js
+    assert 'job["共幾集"] || 0) - res' not in js
+
+
 if __name__ == "__main__":
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for name, fn in tests:

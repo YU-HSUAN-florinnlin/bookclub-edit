@@ -27,14 +27,15 @@ function bpNeed(eps, checked, margin) {
 // （純函式）這次不會打包的集數，一集一行（12/5 #3）：「第 14 堂已交給夥伴，這次不打包」；沒有就是空字串（整句不出現）。已移出、已結案的不列
 function bpSkipLine(eps) {
   const why = { "未分析完": "分析還沒做完", "已交出去": "已交給夥伴" };
-  return eps.filter((e) => why[e["略過碼"]]).map((e) => `${e["名稱"]}${why[e["略過碼"]]}，這次不打包`).join("\n");
+  return eps.filter((e) => why[e["略過碼"]]).map((e) => `• ${e["名稱"]}：${why[e["略過碼"]]}，這次不打包`).join("\n");   // 12/8 宇軒：項目符號＋冒號
 }
 
 // （純函式）停止確認視窗的兩段字（12/5 #6）：N 跟著打包進度更新
 function bpStopText(job) {
   const j = job || {};
-  return [`已經打包好的 ${j["已完成"] || 0} 集會留著，也已經清掉了。`,
-    `正在打包的「${j["集名"] || ""}」會停下來，這一集不會清掉，跟按之前一樣。之後再按「全部專案打包…」，會從還沒打包的集數接著做。`];
+  const n = Number(j["已完成"] || 0);
+  return [n ? `已經打包好的 ${n} 集會留著，也已經清掉了。` : "",   // 12/8 宇軒：0 集時不顯示這句
+    "正在打包的影片專案不會清掉，之後再按「全部專案打包…」，會從還沒打包的集數接著做。"];   // 12/8 宇軒：精簡
 }
 
 // ---- 視窗外殼：照 ui.js 的 .rv-modal 樣式，自己管內容（勾選清單、進度條） ----
@@ -134,7 +135,7 @@ function bpConfirm(st) {
   const red = document.createElement("p");
   red.className = "rv-confirm-err";
   const info1 = bpPara("");
-  const info2 = bpPara("");
+  const info2 = document.createElement("div");   // 12/8：裡面放項目清單（ul）＋一段字，不能用 <p>
   const list = document.createElement("div");
   list.className = "bp-list";
   const note = bpPara("", "muted");
@@ -164,8 +165,7 @@ function bpConfirm(st) {
       const withProd = rows.filter((e) => st.checked.has(e["路徑"]) && e["種類"] === "有成品").length;
       head.textContent = n ? `會打包 ${n} 集，需要約 ${bpGB(need)} 空間。` : "請至少勾一集。";
       info1.textContent = `${withProd} 集有成品影片、${n - withProd} 集只有紀錄。每集打包核對好之後，會清掉這台的影片與暫存（紀錄留著，要再看可以匯入交接包）。`;
-      info2.textContent = `${bpSkipLine(st.all)}${skipLines ? "\n" : ""}大約要 30–60 分鐘，期間請不要關工具。`;
-      info2.style.whiteSpace = "pre-line";
+      info2.replaceChildren(uiParas(`${skipLines}${skipLines ? "\n" : ""}大約要 30–60 分鐘，期間請不要關工具。`));   // 「• 」開頭的變成項目清單
       note.textContent = "不想打包的集數，把勾拿掉就好。";
       go.disabled = !n;
     } else {
@@ -276,7 +276,7 @@ function bpProgress(job0, retryPath) {
     p1.style.fontWeight = "700";
     const p2 = bpPara("");
     c.body.append(p1, p2);
-    const update = (j) => { const t = bpStopText(j); p1.textContent = t[0]; p2.textContent = t[1]; };
+    const update = (j) => { const t = bpStopText(j); p1.textContent = t[0]; p1.hidden = !t[0]; p2.textContent = t[1]; };
     update(latest);
     bpStop = { ctl: c, update };
     const closeAsk = () => { bpStop = null; c.close(); };
@@ -302,7 +302,7 @@ function bpProgress(job0, retryPath) {
       fileLine.textContent = bpFileLine(pj);
       bar.max = Math.max(Number((pj || {})["共位元組"] || 0), 1);
       bar.value = Number((pj || {})["已存位元組"] || 0);   // 每換一集從 0 重新跑
-      total.textContent = `已完成 ${job["已完成"]} 集、跳過 ${job["跳過"] || 0} 集。存到 ${job["資料夾"] || job["位置顯示"] || ""}\n請不要關掉工具；做完會自動跳出結果。`;
+      total.textContent = `已完成 ${job["這次已完成"]}／${job["共幾集"]} 集。\n存到 ${job["資料夾"] || job["位置顯示"] || ""}\n請不要關掉工具；做完會自動跳出結果。`;   // 12/8 宇軒：不寫「跳過 N 集」（跟停止視窗的數字對不起來）
       total.style.whiteSpace = "pre-line";
       if (job["提醒"]) { warn.hidden = false; warn.textContent = job["提醒"]; }
       bpPollTimer = setTimeout(tick, 600);
@@ -381,7 +381,10 @@ async function bpDone() {
   const ctl = bpOpen({ title: stopped ? "全部專案打包已停止" : "全部專案打包好了", esc: () => ctl.close() });
   const where = bpLast.kind === "wsl" ? "Ubuntu 裡" : "工具資料夾裡";
   const saved = res["省下位元組"];
-  ctl.body.append(Object.assign(bpPara(`存好 ${res["存好"].length} 集${saved > 0 ? `，${where}空出 ${bpGB(saved)}` : ""}。`), { style: "font-weight:700" }));
+  // 12/8 宇軒：停下來時講還有幾集沒打包、再按會接著做（原本只寫存好幾集，跟下面「不打包的 N 集」對不起來）；數字由後端算好，前端不自己減
+  const left = stopped ? Number(job["還沒打包"] || 0) : 0;
+  ctl.body.append(Object.assign(bpPara(`存好 ${res["存好"].length} 集${saved > 0 ? `，${where}空出 ${bpGB(saved)}` : ""}${left ? `，還有 ${left} 集沒打包` : ""}。`), { style: "font-weight:700" }));
+  if (left) ctl.body.append(bpPara("之後再按「全部專案打包…」，會從還沒打包的集數接著做。"));
   if (res["存好"].length) {
     ctl.body.append(bpPara(`打包檔在 ${job["資料夾"] || job["位置顯示"] || ""}，每集一個 zip。要再看哪一集，在總覽按「匯入交接包…」並選原片。`));
   }
@@ -401,7 +404,7 @@ async function bpDone() {
     });
   }
   if (res["沒打包"].length) {
-    ctl.body.append(Object.assign(bpPara(`沒有打包的 ${res["沒打包"].length} 集`), { style: "font-weight:700;margin-top:10px" }));
+    ctl.body.append(Object.assign(bpPara(`這次不打包的 ${res["沒打包"].length} 集`), { style: "font-weight:700;margin-top:10px" }));
     res["沒打包"].forEach((x) => {
       const row = document.createElement("div");
       row.className = "bp-skiprow";

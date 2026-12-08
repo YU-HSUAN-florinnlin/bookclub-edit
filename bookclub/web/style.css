@@ -1348,4 +1348,5 @@ body.ws-closed #fc-menu-export, body.ws-closed #fc-go4 { pointer-events: none; o
 .bp-foot { gap: 10px; }
 .bp-warnbox { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--warn-border); background: var(--warn-bg); border-radius: 8px; padding: 10px 12px; margin: 6px 0; }
 .bp-warnbox p { margin: 0; }
+.bp-warnbox > button, .bp-skiprow > button { flex-shrink: 0; word-break: keep-all; }   /* 12/8：「再試一次」被擠成一字一行 */
 .bp-skiprow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; }

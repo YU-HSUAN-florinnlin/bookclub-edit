@@ -6,7 +6,7 @@
 //
 // 跟伺服器（bookclub/fileio.py 的 MacPicker）用一行一個 JSON 溝通：
 //   啟動、預熱好 → 印 {"ready": true}
-//   收到 {"title": "...", "exts": ["mp4", ...]} → 印 {"opening": true}（馬上要開視窗）→ 選好印 {"path": "..."}；取消印 {"cancel": true}
+//   收到 {"title": "...", "exts": ["mp4", ...]}（選資料夾加 "folder": true，12/8）→ 印 {"opening": true}（馬上要開視窗）→ 選好印 {"path": "..."}；取消印 {"cancel": true}
 //   stdin 關掉（伺服器結束）→ 自己結束
 // 編譯：fileio.swift_build 編到 ~/.cache/bookclub/filepicker-<原始碼雜湊前 8 碼>（有裝 Xcode 命令列工具才編）
 
@@ -51,9 +51,15 @@ func handle(_ line: String) {
     }
     let p = NSOpenPanel()
     p.message = req["title"] as? String ?? "選影片"
-    p.allowedContentTypes = types(req["exts"] as? [String] ?? [])
-    p.canChooseDirectories = false
-    p.canChooseFiles = true
+    if req["folder"] as? Bool == true {   // 12/8：選資料夾也用這支（每次叫 osascript 要 2–3 秒才跳出來）
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.canCreateDirectories = true
+    } else {
+        p.allowedContentTypes = types(req["exts"] as? [String] ?? [])
+        p.canChooseDirectories = false
+        p.canChooseFiles = true
+    }
     p.allowsMultipleSelection = false
     // 1008-5：不設成浮在所有程式之上（.floating）；靠 activate 把視窗帶到前面，關掉後立刻 orderOut＋hide
     app.activate(ignoringOtherApps: true)

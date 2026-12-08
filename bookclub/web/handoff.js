@@ -79,20 +79,35 @@ async function hoBoxInit(el, stage) {
   const pack = el.querySelector("#ho-pack");
   if (pack) pack.addEventListener("click", async () => {
     // 1202-1 #329（畫面預覽第 11 張）：先講會清掉，再選位置；打包前講、不是做完才問。12/5 #1：只留粗體一句＋兩條，第 3、5 步同一個視窗
-    const go = await uiConfirm({ title: "交接打包", ok: "選存放位置…", cancel: "先不要", boldFirst: true,
-      message: "打包好之後，會清掉這台的影片與暫存。\n• 判斷紀錄會留著\n• 半成品都會放入打包檔中" });
-    if (!go) return;
-    if (!d["系統視窗"]) { typed("系統的選資料夾視窗關掉了，打要存交接包的資料夾路徑："); return; }
-    let r;
+    // 12/8 驗收：「正在開啟選資料夾視窗…」不寫在交接區那一行，改跟全部專案打包一樣——確認視窗留著、寫在按鈕上（batch.js 的 bpOpen）
+    if (document.querySelector("dialog.ho-pack-dialog")) return;   // 連按兩下不開兩個視窗
+    const ctl = bpOpen({ title: "交接打包", esc: () => ctl.close() });
+    ctl.dlg.classList.add("ho-pack-dialog");
+    ctl.body.appendChild(uiParas("打包好之後，會清掉這台的影片與暫存。\n• 判斷紀錄會留著\n• 半成品都會放入打包檔中"));
+    const p0 = ctl.body.querySelector("p");
+    if (p0) p0.style.fontWeight = "700";
     const at = location.hash;
-    const before = msg.innerHTML;   // 取消時把原本那行狀態放回去
-    try {   // 12/5 #5：系統的選資料夾視窗要 2–3 秒才跳出來，這段時間按鈕灰掉並說明；選完、取消、出錯都還原
-      r = await uiBusyPick([pack], "正在開啟選資料夾視窗…", () => apiPost("/api/handoff/pick-folder", {}, { quiet: true }),
-        (t) => { if (t) msg.textContent = t; else msg.innerHTML = before; });
-    } catch (e) { msg.innerHTML = `<span class="badge error">打不開選資料夾視窗</span> ${esc(e.message)}`; return; }
-    if (r["取消"] || location.hash !== at) return;   // 按取消、或等視窗時已經離開這一頁：什麼都不動（打包會清檔，不能在別頁偷偷開始）
-    if (r["退回網頁"]) { typed(r["說明"]); return; }
-    start(r["路徑"]);
+    const choose = async () => {
+      if (!d["系統視窗"]) { ctl.close(); typed("系統的選資料夾視窗關掉了，打要存交接包的資料夾路徑："); return; }
+      let r;
+      try {   // 12/5 #5：系統的選資料夾視窗要 2–3 秒才跳出來，這段時間按鈕灰掉、改字；選完、取消、出錯都還原。「先不要」、✕、Esc 照樣能按
+        r = await uiBusyPick([go], "正在開啟選資料夾視窗…", () => apiPost("/api/handoff/pick-folder", {}, { quiet: true }));
+      } catch (e) {
+        if (ctl.closed) return;
+        ctl.close();
+        msg.innerHTML = `<span class="badge error">打不開選資料夾視窗</span> ${esc(e.message)}`;
+        return;
+      }
+      // 按取消：留在這個視窗；視窗已被關掉、或等視窗時已經離開這一頁：什麼都不動（打包會清檔，不能在別頁偷偷開始）
+      if (ctl.closed || r["取消"]) return;
+      ctl.close();
+      if (location.hash !== at) return;
+      if (r["退回網頁"]) { typed(r["說明"]); return; }
+      start(r["路徑"]);
+    };
+    const go = bpBtn("選存放位置…", "primary", choose);
+    ctl.foot.append(bpBtn("先不要", "ghost", () => ctl.close()), go);
+    go.focus();
   });
   const stop = el.querySelector("#ho-stop");
   if (stop) stop.addEventListener("click", async () => {

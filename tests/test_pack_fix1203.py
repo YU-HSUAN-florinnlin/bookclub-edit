@@ -358,9 +358,11 @@ def test_r7_legacy_unfinished_has_no_delete_button():
     assert can and size > 0
 
 
-def test_progress_shows_skipped_count_and_stop_confirm_is_bold():
+def test_progress_shows_done_of_total_and_stop_confirm_is_bold():
+    # 12/8 宇軒：進度改寫「已完成 N／共 N 集。」換行再寫存到哪裡，不寫「跳過 N 集」（跟停止視窗的數字對不起來）
     bp = (WEB / "batch.js").read_text(encoding="utf-8")
-    assert '跳過 ${job["跳過"] || 0} 集' in bp and 'p1.style.fontWeight = "700"' in bp
+    assert '已完成 ${job["這次已完成"]}／${job["共幾集"]} 集。\\n存到' in bp and "集、跳過" not in bp
+    assert 'p1.style.fontWeight = "700"' in bp
     assert "boldFirst" in (WEB / "ui.js").read_text(encoding="utf-8")
 
 

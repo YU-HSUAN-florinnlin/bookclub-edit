@@ -16,7 +16,9 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -49,6 +51,22 @@ STAGING_DIR = ".交接匯入中"
 BACKUP_DIR = "備份"
 BACKUP_PREFIX = "交接前_"
 HASH_CHUNK = 8 * 1024 * 1024
+# 12/8：寫打包檔時每這麼多位元組要求系統真的寫進存放位置（見 _sync）。宇軒的隨身碟實測約 6.5 MB／秒
+# （300 MB 交給系統 0.2 秒、真的寫進去 46.5 秒），16 MB 約 2.5 秒：按停止最多等這麼久
+SYNC_BYTES = 16 * 1024 * 1024
+
+
+def _sync(zf: zipfile.ZipFile) -> None:
+    """把已交給系統的寫入真的寫進存放位置（隨身碟、外接硬碟很慢時，進度條才不會比實際快、停止才不會等幾分鐘）。"""
+    try:
+        zf.fp.flush()
+        os.fsync(zf.fp.fileno())
+    except (AttributeError, ValueError, io.UnsupportedOperation):   # 不是真的檔案（測試的假檔）或不支援：照舊，不擋打包
+        pass
+    except OSError as e:
+        # 只吞「不支援」；寫入錯誤（空間滿了 ENOSPC、IO 錯誤 EIO）照丟，讓打包變 P04／P05、那一集不清
+        if e.errno not in (errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
 DURATION_TOLERANCE_S = 1.0
 PACK_MARGIN_BYTES = 200_000_000
 # 比「交接後有沒有動過」時不算的欄位（打開第 3 步就會累加的計時）
@@ -1015,6 +1033,7 @@ class PackJob:
         zi.compress_type = zipfile.ZIP_STORED if big else zipfile.ZIP_DEFLATED
         h = hashlib.sha256()
         n = 0
+        unsynced = 0   # 已交給系統、還沒確定寫進存放位置的位元組
         with open(src, "rb") as fi, zf.open(zi, "w", force_zip64=True) as fo:
             while True:
                 if self._cancel.is_set():
@@ -1025,7 +1044,15 @@ class PackJob:
                 fo.write(b)
                 h.update(b)
                 n += len(b)
-                self.bytes_done += len(b)
+                unsynced += len(b)
+                # 12/8 宇軒在隨身碟實按：系統先把寫入放在記憶體，進度條跑很快、按停止卻要等幾分鐘把積著的寫完。
+                # 每 SYNC_BYTES 要求系統真的寫進去，進度條才照實際寫入的量走，停止最多等這一段
+                if unsynced >= SYNC_BYTES:
+                    _sync(zf)
+                    self.bytes_done += unsynced
+                    unsynced = 0
+            _sync(zf)
+            self.bytes_done += unsynced
         st2 = src.stat()
         if (st2.st_size, st2.st_mtime_ns, st2.st_ino) != before or n != before[0]:
             raise coded(HandoffError(f"存的時候工作區裡的檔案變了（{rel}），等它做完再按一次。"), "P03")
@@ -2075,6 +2102,8 @@ class BatchJob:
         self.day = day or datetime.now().strftime("%Y-%m-%d")
         self.results: list[dict] = [dict(r) for r in (prev.results if prev else [])]   # 這個打包資料夾裡累積的結果
         self.skipped: list[dict] = [dict(x) for x in (prev.skipped if prev else [])] if skipped is None else skipped
+        self.handled: set[str] = set()   # 這次處理過的路徑（存好、沒存好、現場跳過、已移出／已結案都算；停止時沒做完的不算）
+        self.carry_left: list[str] = prev.left_paths() if prev else []   # 重試：上一輪還沒打包的集數接過來
         self.thread: threading.Thread | None = None
         self._cancel = threading.Event()
         self.purpose = "全部專案打包"
@@ -2103,13 +2132,26 @@ class BatchJob:
         bad = [r for r in self.results if r["結果"] == "沒存好"]
         return {"存好": ok, "沒存好": bad, "沒打包": self.skipped, "省下位元組": sum(int(r.get("省下位元組") or 0) for r in ok)}
 
+    def left_paths(self) -> list[str]:
+        """還沒打包的集數：這次 paths 裡還沒處理過的，加上上一輪（重試）留下、這次沒碰到的。"""
+        mine = {str(p) for p in self.paths}
+        out = [str(p) for p in self.paths if str(p) not in self.handled]
+        out += [p for p in self.carry_left if p not in mine and p not in out]
+        return out
+
+    def done_this_time(self) -> int:
+        """這次已完成（進度分子）：只算這次 paths 裡、這次存好的。"""
+        mine = {str(p) for p in self.paths}
+        return sum(1 for r in self.results if r["結果"] == "存好" and r["路徑"] in mine and r["路徑"] in self.handled)
+
     def to_dict(self) -> dict:
         from bookclub import closing
 
         pj = self.pack.to_dict() if self.pack is not None and self.pack.running else None
         t = self.tally()
         return {"用途": self.purpose, "狀態": self.state, "第幾集": self.index, "共幾集": self.total, "集名": self.current,
-                "這一集": pj, "已完成": len(t["存好"]), "跳過": len(self.skipped), "位置顯示": self.display,
+                "這一集": pj, "已完成": len(t["存好"]), "這次已完成": self.done_this_time(),
+                "還沒打包": len(self.left_paths()), "跳過": len(self.skipped), "位置顯示": self.display,
                 "資料夾": closing.windows_display(self.folder) if self.folder else None, "錯誤": self.error, "代碼": self.code,
                 "結果": t if self.state in ("已完成", "停止", "失敗") else None, "停止中": self._cancel.is_set(),
                 "提醒": self.warning}
@@ -2191,6 +2233,7 @@ class BatchJob:
             ep = episode_plan(d)
             self.current = ep["名稱"]
             if not ep["打包"]:   # 選好之後狀況變了（交出去了、分析重跑了⋯）：現場跳過，記原因
+                self.handled.add(ep["路徑"])
                 if ep["略過碼"] not in ("已移出", "已結案"):
                     can, size = unfinished_info(ep["路徑"], kind=self._kind, data=self._data) if ep["略過碼"] == "未分析完" else (False, 0)
                     self.skipped = [x for x in self.skipped if x["路徑"] != ep["路徑"]] + [
@@ -2222,9 +2265,11 @@ class BatchJob:
             self.results = [r for r in self.results if r["路徑"] != ep["路徑"]]
             self.results.append({"路徑": ep["路徑"], "名稱": ep["名稱"], "結果": "存好", "段": ep["段"], "種類": ep["種類"],
                                  "檔名": job.dest.name if job.dest else None, "省下位元組": job.saved})
+            self.handled.add(ep["路徑"])
         elif job.state == "停止":
             return
         else:
+            self.handled.add(ep["路徑"])
             self._fail(ep, job.code or "P08", job.error or "沒有存好", job.detail)
             if job.dest is not None and job.dest.is_file():   # 存好但清不掉：zip 還在，記下來，再試的時候先拿掉
                 self.results[-1]["zip"] = str(job.dest)
