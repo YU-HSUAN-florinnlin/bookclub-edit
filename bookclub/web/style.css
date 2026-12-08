@@ -1340,3 +1340,11 @@ body.ws-closed #fc-menu-export, body.ws-closed #fc-go4 { pointer-events: none; o
 .rv-listbar .rv-passlink { padding-top: 4px; }
 .rv2 button.rv-passbtn { font-size: 15px; padding: 6px 12px; min-height: 0; }
 .rv2 .rv-passlink button.rv-passbtn:disabled { opacity: .45; }
+
+/* #340 初始化設定：匯入在最上面，其餘收合 */
+h2.prof-h { margin-top: 0; }
+.prof-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+details.prof-fold { display: block; }
+details.prof-fold > summary { cursor: pointer; }
+details.prof-fold > summary .muted { display: block; margin-top: 4px; }
+details.prof-fold[open] > summary { margin-bottom: 10px; }

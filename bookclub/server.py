@@ -173,7 +173,7 @@ CLOSED_MSG = "這支影片已結案，這裡只能看紀錄。"
 # 已結案時照樣放行的 POST（不寫這個工作區）：結案框（再存一份紀錄）、切換／開始別的專案、設定包、複製工作、給新影片的選檔
 CLOSED_POST_OK = ("/api/close/", "/api/projects/", "/api/handoff/import/", "/api/handoff/clean-episode",
                   "/api/shrink-tool/")   # #290：放到桌面不碰工作區
-CLOSED_POST_OK_EXACT = ("/api/profile/import", "/api/copy/cancel", "/api/pick/forget")
+CLOSED_POST_OK_EXACT = ("/api/profile/import", "/api/profile/import/preview", "/api/copy/cancel", "/api/pick/forget")
 # 已結案時擋的 GET（會在工作區裡切試聽檔、寫匯出檔）
 CLOSED_GET_BLOCK = ("/api/final/clip", "/api/final/vclip")   # 10-23：匯出覆核結果刪了（交接打包取代）
 
@@ -931,8 +931,8 @@ def _remove_exclusion(term: str) -> bool:
     os.replace(tmp, path)
     return True
 
-def _import_profile_bytes(raw: bytes) -> dict:
-    """`POST /api/profile/import`：網頁上傳的設定包（body 是 zip）先存成暫存檔再匯入。"""
+def _import_profile_bytes(raw: bytes, preview: bool = False) -> dict:
+    """`POST /api/profile/import`（`/preview`：只看不寫）：上傳的設定包（body 是 zip）先存成暫存檔再匯入。"""
     import tempfile
 
     from bookclub import profile
@@ -942,7 +942,7 @@ def _import_profile_bytes(raw: bytes) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         z = Path(tmp) / "設定包.zip"
         z.write_bytes(raw)
-        return profile.import_profile(z)
+        return profile.preview_import(z) if preview else profile.import_profile(z)
 
 
 # ---------------------------------------------------------------------------
@@ -2291,8 +2291,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", 0) or 0)
             raw = self.rfile.read(length) if length else b""
-            if path == "/api/profile/import":        # 設定包：body 是 zip 本身
-                self._send_json(200, _import_profile_bytes(raw))
+            if path in ("/api/profile/import", "/api/profile/import/preview"):   # 設定包：body 是 zip 本身
+                self._send_json(200, _import_profile_bytes(raw, preview=path.endswith("/preview")))
                 return
             body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
             self._post_with_undo(path, body)

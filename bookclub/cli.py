@@ -196,7 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     prof_sub = prof_parser.add_subparsers(dest="profile_command")
     pexp = prof_sub.add_parser("export", help="把名冊、敏感詞、名字排除清單、發音對照表、settings.toml 打包成一個 zip")
     pexp.add_argument("--out", help="zip 存到哪裡（預設 ~/讀書會剪輯資料/設定包/設定包_時間.zip）")
-    pimp = prof_sub.add_parser("import", help="匯入設定包：第一欄當鑰匙，新的加進去、已經有的不動，內容不同列出衝突")
+    pimp = prof_sub.add_parser("import", help="匯入設定包：第一欄當鑰匙，新的加進去、已經有的不動，內容不同列出衝突（名冊補充例外：整份換新、原檔備份）")
     pimp.add_argument("zip", help="設定包 zip")
 
     redo_parser = sub.add_parser("redo", help="第 5 步成品檢查退回的項目（第 4 步只重做這幾筆）")
