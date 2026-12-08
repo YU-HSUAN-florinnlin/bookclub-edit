@@ -117,6 +117,7 @@ def test_step2_structure():
 
 
 _HO = (WEB / "handoff.js").read_text(encoding="utf-8")
+_BP = (WEB / "batch.js").read_text(encoding="utf-8")
 
 
 def _src_fn(src: str, name: str) -> str:
@@ -132,7 +133,8 @@ _ST = {"workdir": "/w/a_剪輯工作區", "video": {"name": "a.mp4", "duration_h
 def _overview_html(state: dict, projects: dict) -> str:
     code = (PRE + "function hoSize(n){return n+'B';}\nlet lastState = null;\nfunction fmtElapsed(){return '';}\n"
             + "".join(_fn(n) for n in ("pjGroups", "wsClosedBarHtml", "ovProgress", "ovContinueHtml", "renderOverview"))
-            + _src_fn(_HO, "hoRowHtml") + _src_fn(_HO, "hoOverviewCardHtml") + _src_fn(FIO, "pickCardHtml") +
+            + _src_fn(_HO, "hoRowHtml") + _src_fn(_HO, "hoRowNoteHtml") + _src_fn(_HO, "hoRowOnlyRecords") + _src_fn(_HO, "hoOverviewCardHtml")
+            + _src_fn(_BP, "bpOverviewCardHtml") + _src_fn(FIO, "pickCardHtml") +
             f"""const contentEl = {{innerHTML: "", querySelectorAll: () => []}};
 const document = {{getElementById: () => null}};
 async function apiGet(p) {{ return p === "/api/state" ? {json.dumps(state, ensure_ascii=False)} : {json.dumps(projects, ensure_ascii=False)}; }}
@@ -144,10 +146,22 @@ renderOverview().then(() => console.log(JSON.stringify(contentEl.innerHTML)));""
 def test_overview_page_handoff_clean_and_closed():
     if not NODE:
         return
-    proj = {"名稱": "a_剪輯工作區", "路徑": "/w/a_剪輯工作區", "顯示名稱": "a", "標示": "正式", "修改時間": "10-24 10:00", "交接": {"大小": 100}}
+    base = {"名稱": "a_剪輯工作區", "路徑": "/w/a_剪輯工作區", "顯示名稱": "a", "標示": "正式", "修改時間": "10-24 10:00"}
+    proj = dict(base, 交接={"已交出去": "2026-12-02T10:00:00", "已移出": None, "標籤": "已移出 Ubuntu", "可刪": False, "刪掉大小": 0})
     projects = {"目前": "/w/a_剪輯工作區", "專案": [proj]}
     html = _overview_html(_ST, projects)
-    assert html.count("ho-clean") == 1 and 'id="ovGo"' in html and "ov-others" not in html, html
+    assert "ho-clean" not in html and "清掉這集" not in html, "舊的「清掉這集」拿掉了"
+    assert "已交出去" in html and 'id="ovGo"' in html and "ov-others" not in html and 'id="bpBtn"' in html and "全部專案打包" in html, html
+    # 其他專案三種列：已移出（只剩紀錄、沒有切換、下一行寫打包檔位置）、分析沒做完（刪掉這集）、已交出去（照舊有切換）
+    others = [dict(base, 名稱="b", 路徑="/w/b", 顯示名稱="b", 交接={"已移出": {"位置顯示": "D:\\讀書會剪輯打包_2026-12-02"}, "已交出去": None, "標籤": "已移出 Ubuntu", "可刪": False}),
+              dict(base, 名稱="c", 路徑="/w/c", 顯示名稱="c", 交接={"已移出": None, "已交出去": None, "標籤": "x", "可刪": True, "刪掉大小": 1100000000}),
+              dict(base, 名稱="d", 路徑="/w/d", 顯示名稱="d", 交接={"已交出去": "2026-12-01", "已移出": None, "標籤": "x", "可刪": False})]
+    html = _overview_html(_ST, {"目前": "/w/a_剪輯工作區", "專案": [proj] + others})
+    rows = {r.split("<b>")[1].split("</b>")[0]: r for r in html.split("<tr ")[1:]}
+    assert "已移出 Ubuntu" in rows["b"] and "打包檔在 D:" in rows["b"] and "要再看，請按「匯入交接包」並選原片" in rows["b"]
+    assert "只剩紀錄" in rows["b"] and "pj-switch" not in rows["b"]
+    assert 'class="ghost bp-del"' in rows["c"] and "刪掉這集" in rows["c"] and "pj-switch" in rows["c"]
+    assert "已交出去" in rows["d"] and "pj-switch" in rows["d"] and "bp-del" not in rows["d"]
     closed = dict(_ST, **{"已結案": True, "結案": {"日期": "10-16", "位置顯示": "D:\\x"}})
     html = _overview_html(closed, dict(projects, 專案=[dict(proj, 已結案={"日期": "10-16"})]))
     assert 'id="ovGo"' not in html and "已結案" in html.split('id="ovClosed"')[1][:200], html

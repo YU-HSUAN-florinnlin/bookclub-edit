@@ -1389,14 +1389,15 @@ def _analysis_video(w: Path) -> Path | None:
     return Path(str(v)) if v else None
 
 
-def _video_copy_row(w: Path, kind: str, data: Path | None) -> dict | None:
+def _video_copy_row(w: Path, kind: str, data: Path | None, video: Path | None = None) -> dict | None:
     """§1a 問題 1 甲：WSL 上這個工作區的影片是複製進 `~/讀書會剪輯資料/影片/` 的那一份 → 列進清單（只有這一支）。
-    不是 WSL、影片不在匯入資料夾最上層、是捷徑、別的還沒結案的專案也用這支影片 → 不列。"""
+    不是 WSL、影片不在匯入資料夾最上層、是捷徑、別的還沒結案的專案也用這支影片 → 不列。
+    `video`＝分析結果沒記原片時（分析很早就停）由呼叫的人另外找來的那一支（「刪掉這集」用）。"""
     from bookclub.fileio import VIDEO_EXTS
 
     if kind != "wsl":
         return None
-    v = _analysis_video(w)
+    v = video if video is not None else _analysis_video(w)
     if v is None:
         return None
     if data is None:
@@ -1411,9 +1412,13 @@ def _video_copy_row(w: Path, kind: str, data: Path | None) -> dict | None:
             return None
         me, target = w.resolve(), v.resolve()
         for d in project_dirs(Path(data)):   # 專案清單.json 壞掉（ValueError）：下面接住，讀不到就不列影片副本
-            if d.resolve() == me or closed(d):
+            if d.resolve() == me or closed(d) or _moved_out(d):
                 continue
             other = _analysis_video(d)
+            if other is None:   # 分析很早就停的集數沒有分析結果：看逐字稿記的、旁邊同名的那支（不然會把別集要用的複本刪掉）
+                from bookclub import handoff
+
+                other = handoff._early_video(d)
             if other is not None and other.exists() and other.resolve() == target:
                 return None   # 別的專案還要用這支影片
         size = v.stat().st_size
@@ -1421,6 +1426,16 @@ def _video_copy_row(w: Path, kind: str, data: Path | None) -> dict | None:
         return None
     return {"相對路徑": f"{OUTSIDE_DIR}/{v.name}", "大小": size, "分類": CAT_COPY, "說明": CAT_NOTES[CAT_COPY],
             "路徑": str(v)}
+
+
+def _moved_out(d: Path) -> bool:
+    """1202-1：這個專案已經「移出」（打包後影片與暫存清掉了、不再用原片複本）。"""
+    try:
+        from bookclub import handoff
+
+        return handoff.moved_out(d) is not None
+    except (OSError, ValueError):
+        return False
 
 
 FP_SKIP = ("web快取/",)   # 審查必修 C：播放用的快取（老師邊存邊聽卡片就會多），不算進指紋

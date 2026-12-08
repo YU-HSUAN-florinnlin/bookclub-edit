@@ -639,6 +639,52 @@ def test_mac_picker_kill_switch():
             _os.environ["BOOKCLUB_MAC_PICKER"] = old
 
 
+def test_pick_folder_uses_resident_picker():
+    # 12/8：選資料夾也先用常駐小程式（送 folder=True）；它掛掉就這一次改叫 osascript、背景重開
+    class FakeMP:
+        def __init__(self, result):
+            self.result, self.sent, self.restarts = result, [], 0
+        def usable(self):
+            return True
+        def pick(self, title, exts, timeout=None, folder=False):
+            self.sent.append((title, exts, folder))
+            if isinstance(self.result, Exception):
+                raise self.result
+            return self.result, 0.1
+        def start_in_background(self):
+            self.restarts += 1
+    saved = fileio.MAC_PICKER
+    env = {"BOOKCLUB_FOLDER_PICKER": "1"}
+    try:
+        fileio.MAC_PICKER = FakeMP("/Users/x/打包")
+        assert fileio.pick_folder("存哪裡", method="mac", run=lambda *a, **k: 1 / 0, env=env) == Path("/Users/x/打包")
+        assert fileio.MAC_PICKER.sent == [("存哪裡", (), True)]
+        fileio.MAC_PICKER = FakeMP(None)
+        assert fileio.pick_folder("取消", method="mac", run=lambda *a, **k: 1 / 0, env=env) is None
+        fileio.MAC_PICKER = mp = FakeMP(fileio.PickUnavailable("掛掉"))
+        calls = []
+        def osa(cmd, **kw):
+            calls.append(cmd[0])
+            return R(0, b"/a/b\n", b"")
+        assert fileio.pick_folder("掛掉", method="mac", run=osa, env=env) == Path("/a/b")
+        assert calls == ["osascript"] and mp.restarts == 1
+    finally:
+        fileio.MAC_PICKER = saved
+
+
+def test_pick_folder_busy_says_cancel_first():
+    # 12/8 #337：系統視窗還開著時再按一次：請人先在那個視窗按取消（舊視窗選好的位置不會被採用）
+    env = {"BOOKCLUB_FOLDER_PICKER": "1"}
+    assert fileio._pick_lock.acquire(blocking=False)
+    try:
+        try:
+            fileio.pick_folder("存哪裡", method="mac", run=lambda *a, **k: 1 / 0, env=env)
+            raise AssertionError("視窗開著時要丟 PickUnavailable")
+        except fileio.PickUnavailable as e:
+            assert str(e) == fileio.FOLDER_BUSY_MSG and "按「取消」" in str(e) and "選好" not in str(e)
+    finally:
+        fileio._pick_lock.release()
+
 def test_message_stem_no_double_period():
     e = fileio.PickUnavailable(fileio.drive_missing_message("d"))
     assert str(e).endswith("。") and not fileio.message_stem(e).endswith("。")

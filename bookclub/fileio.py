@@ -355,6 +355,7 @@ def pick_file(title: str, *, method: str | None = None, run=None, exts: tuple[st
 # ---------------------------------------------------------------------------
 
 FOLDER_PICKER_ENV = "BOOKCLUB_FOLDER_PICKER"
+FOLDER_BUSY_MSG = "選資料夾視窗還開著（可能躲在瀏覽器後面），請先在那個視窗按「取消」，再按一次「選存放位置…」。"
 
 
 def folder_picker_enabled(env: dict | None = None) -> bool:
@@ -417,8 +418,19 @@ def pick_folder(title: str, *, method: str | None = None, run=None, which=None, 
     if not method:
         raise PickUnavailable("這台電腦叫不起系統的選資料夾視窗（沒有桌面環境），請在下面打資料夾的路徑")
     if not _pick_lock.acquire(blocking=False):
-        raise PickUnavailable("選檔視窗已經開著了（可能躲在瀏覽器後面），先在那個視窗選好或按取消")
+        # 12/8 #337：舊的選資料夾視窗選好的位置照設計會丟掉（工具的視窗已經關了），所以請人先按取消再重按
+        raise PickUnavailable(FOLDER_BUSY_MSG)
     try:
+        # 12/8 宇軒實按：每次叫 osascript 要約 3 秒才跳出來 → Mac 跟選影片一樣先用常駐小程式；不能用就照舊叫 osascript
+        if method == "mac" and MAC_PICKER.usable():
+            t0 = time.time()
+            try:
+                got, opened = MAC_PICKER.pick(title, (), folder=True)
+                timing_log(f"常駐小程式（選資料夾）：送出到開視窗 {opened:.2f} 秒，到選好／取消共 {time.time() - t0:.1f} 秒")
+                return Path(got) if got else None
+            except PickUnavailable as e:
+                timing_log(f"常駐小程式不能用（{e}），這次改叫 osascript；下次重開小程式")
+                MAC_PICKER.start_in_background()
         cmd = folder_command(method, title, which=which)
         try:
             kw = {"cwd": "/mnt/c"} if method == "wsl" and Path("/mnt/c").is_dir() else {}
@@ -570,8 +582,9 @@ class MacPicker:
     def usable(self) -> bool:
         return mac_picker_enabled() and self.ready and self.proc is not None and self.proc.poll() is None and not self.lock.locked()
 
-    def pick(self, title: str, exts: tuple[str, ...], timeout: float = PICK_TIMEOUT_S) -> tuple[str | None, float]:
-        """開一次選檔視窗。回傳 (路徑或 None＝取消, 送出要求到視窗要開的秒數)。
+    def pick(self, title: str, exts: tuple[str, ...], timeout: float = PICK_TIMEOUT_S,
+             folder: bool = False) -> tuple[str | None, float]:
+        """開一次選檔視窗（folder=True：選資料夾）。回傳 (路徑或 None＝取消, 送出要求到視窗要開的秒數)。
         小程式掛掉、或超過 `timeout` 秒還沒選好：關掉小程式、丟 PickUnavailable（鎖會放掉，下一次重開）。"""
         import queue
 
@@ -582,7 +595,10 @@ class MacPicker:
             t0 = time.time()
             opened = None
             try:
-                p.stdin.write(json.dumps({"title": title, "exts": [e.lstrip(".") for e in exts]}, ensure_ascii=False) + "\n")
+                req = {"title": title, "exts": [e.lstrip(".") for e in exts]}
+                if folder:
+                    req["folder"] = True
+                p.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
                 p.stdin.flush()
                 while True:
                     left = t0 + timeout - time.time()
