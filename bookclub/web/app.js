@@ -1291,9 +1291,14 @@ async function renderProfile() {
     "敏感詞.csv": "公司名、地名等要換掉的詞，與替代詞",
     "名字排除清單.csv": "確認不是名字的詞（地名、疊字誤抓），之後自動不列入候選",
     "發音對照表.csv": "老師 AI 聲音念偏的詞，換成接近台灣口音的寫法",
+    "名冊補充.csv": "哪些寫法其實是同一個人、每個人的性別；疊加在名冊上，名冊原本的檔不動",
   };
+  // #332：補充檔套用結果（只有數字）
+  const applied = (a) => !a ? "" : `<div class="muted">套用結果：${a["對照數"]} 筆對成同一人、補上 ${a["補上性別數"]} 個性別${
+    a["忽略數"] ? `；有 ${a["忽略數"]} 筆沒套用（${Object.entries(a["忽略原因"] || {}).map(([k, v]) => `${k} ${v} 筆`).join("、")}）` : ""}${
+    a["性別衝突數"] ? `；${a["性別衝突數"]} 位性別填得不一致，先當沒填` : ""}</div>`;
   const rows = Object.entries(d["檔案"]).map(([name, f]) => `<tr>
-      <td><b>${esc(name.replace(".csv", ""))}</b><div class="muted">${esc(desc[name] || "")}</div>
+      <td><b>${esc(name.replace(".csv", ""))}</b><div class="muted">${esc(desc[name] || "")}</div>${applied(f["套用結果"])}
         ${name === "名冊.csv" && (f["代號"] || []).length ? `<div class="muted">代號：${esc(f["代號"].join("、"))}${f["沒有代號的筆數"] ? `（另有 ${f["沒有代號的筆數"]} 筆還沒有代號）` : ""}</div>` : ""}
         ${f["範例列"] ? `<div class="muted">裡面還有範本的範例列 ${f["範例列"]} 筆（範例學員、範例公司名稱這類示範資料），用不到可以從檔案刪掉；匯出設定包不會帶</div>` : ""}
         ${(f["重複寫法列"] || []).length ? `<div class="rv-warnline">同一個寫法出現在兩列以上：${esc(f["重複寫法列"].map((g) => `第 ${g.join("、")} 列`).join("；"))}（標題列算第 1 列）。同一處名字會同時比中這幾列的人；是同一人的話到名冊把重複的那一列刪掉或合併，不是同一人就留著，第 3 步卡片上再選是哪一位。</div>` : ""}</td>
@@ -1314,7 +1319,7 @@ async function renderProfile() {
       </details></div>
     <h2>設定包（給協作夥伴）</h2>
     <div class="card">
-      <p>匯出：名冊、敏感詞、名字排除清單、發音對照表、進階設定，與第 4 步學員重念用的替代聲音，打包成一個 zip。名冊含學員本名，只傳給協作夥伴。</p>
+      <p>匯出：名冊、名冊補充、敏感詞、名字排除清單、發音對照表、進階設定，與第 4 步學員重念用的替代聲音，打包成一個 zip。名冊含學員本名，只傳給協作夥伴。</p>
       <p><a href="/api/profile/export.zip"><button>匯出設定包</button></a></p>
       <p style="margin-top:18px">匯入：每個清單以第一欄當鑰匙，新的加進去、已經有的不動；同一鑰匙內容不同，保留這台電腦的並列出衝突。這台電腦表頭沒有的欄位不會匯入，匯入結果會列出來；範本的範例列不匯入。</p>
       <p><input type="file" id="profFile" accept=".zip"> <button id="profImport" class="secondary">匯入設定包</button></p>

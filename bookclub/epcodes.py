@@ -119,6 +119,7 @@ def _codes(workdir: Path, roster: list[dict], dec: dict, spell: dict) -> dict[st
     out = {r["canonical"]: r["代號"] for r in roster if r.get("canonical") and r.get("代號")}
     canon = {r["寫法"]: r["canonical"] for r in roster}
     canon.update({r["canonical"]: r["canonical"] for r in roster})   # 本名優先：一個名字同時是某列本名、又是別列其他寫法時
+    remap = overlay_remap(roster)
     for name, d in dec.items():
         if d.get("做法") == "換成代號" and d.get("代號"):
             out[name if name in spell else canon.get(name, name)] = d["代號"]   # 1016-3 審查 A：這一集自己決定的寫法不改到名冊那個人
@@ -134,14 +135,21 @@ def _codes(workdir: Path, roster: list[dict], dec: dict, spell: dict) -> dict[st
                     if canon.get(n, me) != me:   # 10-18 #246 修法 1：名冊上是別人的寫法不跟著套（人名清單把別人的暱稱併進來）
                         continue
                     out[canon.get(n, n)] = code
+        if code and real in remap:   # #332：這一集 ② 存的本名被補充檔併走了，舊名字也要查得到同一個代號（沒有補充檔時 remap 是空的）
+            out[real] = code
+    for p in (tdata.get("學員") or {}).values():   # ② 選的本名被併走、代號是名冊那一列帶的：舊本名也查得到併過去那位的代號
+        real = p.get("本名")
+        if real in remap and not out.get(real) and out.get(remap[real]):
+            out[real] = out[remap[real]]
     for name, d in dec.items():
-        if d.get("做法") == "是上面的學員" and out.get(d.get("同一人")):   # 同一個人：跟著那位的代號走
-            out[name if name in spell else canon.get(name, name)] = out[d["同一人"]]
+        code = _code_of(out, remap, d.get("同一人"))   # #332：補充檔把「同一人」那位併到別人名下時，找不到他自己的代號就看併過去的那個人
+        if d.get("做法") == "是上面的學員" and code:   # 同一個人：跟著那位的代號走
+            out[name if name in spell else canon.get(name, name)] = code
     # 1016-3 審查 A：名冊是多支影片共用的；這一集 ③ 自己決定的寫法（名冊上是別人的其他寫法）用這一集的決定
     for w, (target, how, _who) in spell.items():
         if how == "是上面的學員":
-            if out.get(target):
-                out[w] = out[target]
+            if _code_of(out, remap, target):
+                out[w] = _code_of(out, remap, target)
         elif how == "換成代號":
             if dec.get(target, {}).get("代號"):
                 out[w] = dec[target]["代號"]
@@ -161,6 +169,17 @@ def roster_canon(roster: list[dict]) -> dict[str, str]:
     canon = {r["寫法"]: r["canonical"] for r in roster}
     canon.update({r["canonical"]: r["canonical"] for r in roster})
     return canon
+
+
+def overlay_remap(roster: list[dict]) -> dict[str, str]:
+    """{原本的本名: 補充檔併過去的本名}。沒有補充檔（或沒併人）＝空，各處的查詢就跟沒有補充檔時一模一樣。"""
+    return {r["原本canonical"]: r["canonical"] for r in roster
+            if r.get("原本canonical") and r["原本canonical"] != r["canonical"]}
+
+
+def _code_of(codes: dict[str, str], remap: dict[str, str], name) -> str:
+    """先用名字本身查代號，查不到才看補充檔把他併到誰。"""
+    return codes.get(name) or codes.get(remap.get(name, name)) or ""
 
 
 def episode_spellings(workdir: str | Path, roster: list[dict] | None = None,
@@ -194,6 +213,7 @@ def episode_spellings(workdir: str | Path, roster: list[dict] | None = None,
         how = d.get("做法")
         if how == "是上面的學員":
             target = d.get("同一人")
+            target = overlay_remap(roster).get(target, target)   # #332：同一人那位被補充檔併走時，算併過去的那個人
             if not target:
                 continue
             for w in [name, *alts.get(name, [])]:
@@ -337,9 +357,16 @@ def duplicates(workdir: str | Path, only: set[str] | None = None) -> dict[str, l
 
     by_code: dict[str, list[str]] = {}
     alias = same_person_names(workdir)
-    for real, code in episode_codes(workdir).items():
+    from bookclub import names
+
+    remap = overlay_remap(_union(names.load_roster, workdir, "名冊.csv"))
+    codes = episode_codes(workdir)
+    for real, code in codes.items():
         if (only is None or real in only) and real not in alias:
-            by_code.setdefault(code, []).append(real)
+            if codes.get(remap.get(real, real)) == code:   # #332：舊本名跟併過去的人是同一人，只算一次
+                real = remap.get(real, real)
+            if real not in by_code.setdefault(code, []):
+                by_code[code].append(real)
     # 人名清單裡寫成同一個人的（例如「宜君」其他寫法「怡君」）不算重複
     groups = [{p["名字"], *p["其他寫法"], *([p["名冊本名"]] if p.get("名冊本名") else [])}
               for p in (wd.read_json(personnames.people_path(Path(workdir)), default={}) or {}).get("人名", [])]
@@ -358,6 +385,7 @@ def replace_table(workdir: str | Path | None = None) -> list[dict]:
     rows = _union(names.load_roster, workdir, "名冊.csv")   # 審查 M4：快照＋本機名冊合起來（保險不能變弱）
     if workdir is not None:
         codes = episode_codes(workdir)
+        remap = overlay_remap(rows)
         spell = episode_spellings(workdir, roster=rows)
         keep = set().union(*keep_original_names(workdir).values()) if workdir is not None else set()
         out = []
@@ -366,7 +394,7 @@ def replace_table(workdir: str | Path | None = None) -> list[dict]:
                 target, how, _who = spell[r["寫法"]]
                 if how in ("不用處理", "不是名字"):
                     continue   # 這一集不換
-                out.append({**r, "canonical": target, "代號": codes.get(r["寫法"]) or codes.get(target) or ""})
+                out.append({**r, "canonical": target, "代號": codes.get(r["寫法"]) or _code_of(codes, remap, target) or ""})
             else:
                 code = codes.get(r["canonical"], r["代號"])
                 if not code and r["寫法"] in keep:   # 10-18 #250：③ 選了不用處理／不是名字，學員重念稿照原聲（不換、不拿掉）
@@ -437,11 +465,22 @@ def propagate(workdir: str | Path, codes: dict[str, str] | None = None) -> dict:
         if before is None and snapshot_path(workdir).parent.is_dir():
             wd.write_json(snapshot_path(workdir), now)
         return result
-    moves = [(old, now[real]) for real, old in before.items() if old and now.get(real) and now[real] != old]
+    # #332：補充檔把兩個本名併成一人時，舊紀錄的鍵（原本的本名）先對到新的本名；併進同一人的幾個舊代號不一樣，
+    # 分不出文字裡的是誰，不自動換，含這幾個代號的學員段落都改回「還沒確認」
+    from bookclub import names
+
+    remap = overlay_remap(names.load_roster(_setting(workdir, "名冊.csv")))
+    merged_olds: dict[str, set[str]] = {}
+    for real, old in before.items():
+        if old:
+            merged_olds.setdefault(remap.get(real, real), set()).add(old)
+    merged = {o for olds_ in merged_olds.values() if len(olds_) > 1 for o in olds_}
+    moves = [(old, now[k]) for k, olds_ in merged_olds.items() if len(olds_) == 1 for old in olds_
+             if now.get(k) and now[k] != old]
     olds = [o for o, _ in moves]
     still = set(now.values())
-    swap = {o: n for o, n in moves if o not in still and olds.count(o) == 1}
-    unsure = {o for o in olds if o not in swap}
+    swap = {o: n for o, n in moves if o not in still and olds.count(o) == 1 and o not in merged}
+    unsure = {o for o in olds if o not in swap} | merged
     result["換"] = swap
 
     if swap or unsure:

@@ -3,7 +3,7 @@
 - 交接打包（#257 甲）：第 3 步（老師交給夥伴）、第 5 步（夥伴交回老師）。zip 裡是 `工作區/<相對路徑>` 的紀錄、參考音
   （第 5 步再加目前的成品影片與選定的生成聲音），加一份 `交接清單.json`（工具版本、哪一段、哪台電腦（系統＋本機代號）、匯出時間、原片檔名／長度／大小、
   每個檔的 SHA-256 與原始修改時間、聲線檔指紋）。不帶原片與快取。寫 zip 用暫存名、寫完換名、再從目的地重讀逐檔核對。
-- 這一集的設定快照（#257、#259 丙）：`交接/設定快照/名冊.csv`、`敏感詞.csv`、`發音對照表.csv`——只放這一集用得到的列。
+- 這一集的設定快照（#257、#259 丙）：`交接/設定快照/名冊.csv`、`敏感詞.csv`、`發音對照表.csv`（#332 再加可有可無的 `名冊補充.csv`）——只放這一集用得到的列。
   工作區有快照時，第 4 步、老師句子最後一道保險、代號、發音對照表都讀快照（`setting_path`），沒有就照舊讀本機。
 - 匯入交接包（#258 乙）：逐檔核對 → 原片比對 → 聲線比對（不同只提醒）→ 這台沒有這一集就建新；已有就先看交接後有沒有動過
   （有就列出、問要不要繼續）→ 只備份紀錄到 `備份/交接前_<日期>/` → 換成包裡的 → 還原修改時間 → 換原片路徑 → 歷史記一筆。
@@ -30,18 +30,21 @@ from pathlib import Path, PurePosixPath
 
 from bookclub import workdir as wd
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2   # 這版看得懂的最高格式版本；包裡帶了 `名冊補充.csv` 才寫 2，沒帶寫 1（舊版也收得了，見 `OVERLAY_FORMAT_VERSION`）
+OVERLAY_FORMAT_VERSION = 2   # #332：舊版（0.3.0b1 以前）看到比自己新的格式版本一律拒收，所以帶補充檔的包用 2，逼收包的人先更新（不然舊版會默默忽略補充檔、代號記錯人）
 LIST_NAME = "交接清單.json"
 README_NAME = "說明.txt"
 ZIP_ROOT = "工作區"
 DIR_NAME = "交接"
 RECORD_NAME = "交接紀錄.json"
 SNAP_DIR = "設定快照"
-SETTING_FILES = ("名冊.csv", "敏感詞.csv", "發音對照表.csv")
+REQUIRED_SETTING_FILES = ("名冊.csv", "敏感詞.csv", "發音對照表.csv")   # 有沒有設定快照看這三個
+SETTING_FILES = (*REQUIRED_SETTING_FILES, "名冊補充.csv")   # #332：名冊補充檔可有可無（舊交接包沒有；這一集沒有相關的列就不放）
 # 快照只留這幾欄（名冊不會帶到聯絡資料之類的欄位）
 SETTING_COLUMNS = {"名冊.csv": ("中文名", "其他寫法", "英文代號", "聲線", "性別"),
                    "敏感詞.csv": ("原詞", "替代詞"),
-                   "發音對照表.csv": ("原字", "生成用", "原因", "建立日期")}
+                   "發音對照表.csv": ("原字", "生成用", "原因", "建立日期"),
+                   "名冊補充.csv": ("寫法", "正確名字", "性別")}
 STAGE3, STAGE5 = "第3步", "第5步"
 STAGES = (STAGE3, STAGE5)
 TMP_SUFFIX = ".寫入中"
@@ -206,7 +209,7 @@ def setting_paths(workdir: str | Path | None, name: str) -> list[Path]:
 
 
 def has_snapshot(workdir: str | Path) -> bool:
-    return all((snapshot_dir(workdir) / n).is_file() for n in SETTING_FILES)
+    return all((snapshot_dir(workdir) / n).is_file() for n in REQUIRED_SETTING_FILES)
 
 
 def _strings(x, out: list[str]) -> None:
@@ -278,11 +281,15 @@ def build_snapshot(workdir: str | Path, corpus: str | None = None) -> dict[str, 
 
     w = Path(workdir)
     if has_snapshot(w):
-        return {n: (snapshot_dir(w) / n).read_bytes() for n in SETTING_FILES}
+        return {n: (snapshot_dir(w) / n).read_bytes() for n in SETTING_FILES if (snapshot_dir(w) / n).is_file()}
     if corpus is None:
         corpus = _corpus(w)
     out: dict[str, bytes] = {}
     extra: list[str] = []
+    overlay = _overlay_rows(data_dir() / "名冊補充.csv")
+    # #332 審查：這一集的文字只出現「正確名字」（逐字稿裡唸對的真名、名冊沒有這個人）時，指到它的那一列也要留，快照才認得它
+    pointed = {k: f for k, f in _final_targets(data_dir() / "名冊補充.csv").items() if f and f in corpus}
+    roster_kept: set[str] = set()
     for name in SETTING_FILES:
         src = data_dir() / name
         try:
@@ -297,7 +304,7 @@ def build_snapshot(workdir: str | Path, corpus: str | None = None) -> dict[str, 
             r = {k: (v or "").strip() for k, v in r.items() if k}
             if name == "名冊.csv":
                 spells = [r.get("中文名", "")] + _split_alts(r.get("其他寫法", ""))
-                hit = any(s and s in corpus for s in spells)
+                hit = any(s and s in corpus for s in spells) or r.get("中文名", "") in pointed
                 if hit and r.get("英文代號"):
                     extra.append(r["英文代號"])
             elif name == "敏感詞.csv":
@@ -309,8 +316,46 @@ def build_snapshot(workdir: str | Path, corpus: str | None = None) -> dict[str, 
                 hit = bool(key) and (key in corpus or any(key in x for x in extra))
             if hit:
                 keep.append(r)
+        if name == "名冊.csv":
+            rows = [{k: (v or "").strip() for k, v in r.items() if k} for r in rows]
+            keep, roster_kept = _with_overlay_targets(rows, keep, overlay, extra)
+        elif name == "名冊補充.csv":
+            keep = [r for r in overlay if r["寫法"] in roster_kept]
+            if not keep:
+                continue   # 這一集沒有相關的列：不放這個檔（舊版交接包的樣子）
         out[name] = _csv_bytes(header, keep)
     return out
+
+
+def _overlay_rows(path: Path) -> list[dict]:
+    """名冊補充檔的列（範例列不算；不存在、壞檔＝沒有）。讀法跟 `names.load_roster` 疊加時同一個。"""
+    from bookclub import names
+
+    return names._read_overlay_rows(path)[0]
+
+
+def _final_targets(path: Path) -> dict[str, str]:
+    """補充檔解好的 {寫法: 最終正確名字}（鏈狀解到底、環不算）；不看名冊，快照要的是「列帶不帶」，不是疊加結果。"""
+    from bookclub import names
+
+    return names._parse_overlay(path, None)[0]["對照"]
+
+
+def _with_overlay_targets(rows: list[dict], keep: list[dict], overlay: list[dict], extra: list[str]) -> tuple[list[dict], set[str]]:
+    """名冊快照要留的列：這一集出現的人（`keep`），加上補充檔裡這些人「同一人是…」指到的人（鏈狀一路帶；
+    不然快照名冊讀回來對不上）。回傳 (名冊列（照原檔順序）, 留下來的中文名)。指到的人沒有出現在這一集的文字裡，也只為了讓快照讀得回對照（#332 審查 11：多帶的是名冊上被指到的那幾列，可以接受）。"""
+    names_in = {(r.get("中文名") or "").strip() for r in rows}
+    kept = {(r.get("中文名") or "").strip() for r in keep}
+    target_of = {o["寫法"]: o["正確名字"] for o in overlay if o["正確名字"]}
+    todo = list(kept)
+    while todo:
+        t = target_of.get(todo.pop())
+        if t and t in names_in and t not in kept:
+            kept.add(t)
+            todo.append(t)
+            extra += [(r.get("英文代號") or "").strip() for r in rows
+                      if (r.get("中文名") or "").strip() == t and (r.get("英文代號") or "").strip()]
+    return [r for r in rows if (r.get("中文名") or "").strip() in kept], kept
 
 
 def _codes_record(workdir: Path, roster_csv: bytes, corpus: str | None = None) -> bytes | None:
@@ -728,12 +773,13 @@ class PackJob:
                 rec0 = read_record(w)
                 wid = rec0.get("工作區ID") or uuid.uuid4().hex[:12]
                 prev = (rec0.get("匯入") or [{}])[-1].get("交接編號")
-                manifest = {"格式版本": FORMAT_VERSION, "工具版本": tool_version(), "哪一段": self.stage,
+                snaps = {n: b for n in SETTING_FILES if (b := self._snap_bytes(items, n)) or n in REQUIRED_SETTING_FILES}
+                manifest = {"格式版本": OVERLAY_FORMAT_VERSION if "名冊補充.csv" in snaps else 1, "工具版本": tool_version(), "哪一段": self.stage,
                             "電腦": machine_label(), "匯出時間": _now(), "交接編號": uuid.uuid4().hex[:12],
                             "工作區ID": wid, "上一棒交接編號": prev,
                             "工作區名稱": w.name, "工作區": str(w), "原片": video_info(w), "檔案": files,
                             "聲線": voice_prints(),
-                            "設定快照": snapshot_counts({n: self._snap_bytes(items, n) for n in SETTING_FILES})}
+                            "設定快照": snapshot_counts(snaps)}
                 zf.writestr(LIST_NAME, json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8"))
                 zf.writestr(README_NAME, readme_text(manifest).encode("utf-8"))
             with open(tmp, "rb+") as f:

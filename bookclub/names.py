@@ -85,28 +85,237 @@ def _example_filter(name: str):
         name, header, {k: (v or "").strip() for k, v in row.items() if k is not None}, keys)
 
 
-def load_roster(path: Path) -> list[dict]:
-    """讀 `名冊.csv`（欄位：中文名,其他寫法,英文代號,聲線,性別），展開成
-    [{"寫法": 中文名或其他寫法, "canonical": 中文名, "代號": 英文代號}, ...]，
-    一個人可能對應好幾筆（本名＋其他寫法各一筆）。範本的範例列不算（#107）。"""
-    path = Path(path)
-    if not path.exists():
-        return []
+OVERLAY_FILE = "名冊補充.csv"
+_GENDER_WORDS = {"m": "男", "male": "男", "f": "女", "female": "女"}
+
+
+def normalize_gender(raw) -> str:
+    """名冊或補充檔的性別格子 → 「男」「女」或空字串。開頭是男／女就算（男生、女士、男性⋯⋯，跟 main 一樣）；
+    其他認 M／F、Male／Female（不分大小寫、去空白）；再其他當沒填。"""
+    s = str(raw or "").strip()
+    return "男" if s.startswith("男") else "女" if s.startswith("女") else _GENDER_WORDS.get(s.lower(), "")
+
+
+def _split_spellings(variants: str) -> list[str]:
+    return [v.strip() for v in re.split(r"[、,，/]", variants or "") if v.strip()]
+
+
+def _roster_rows(path: Path) -> list[dict]:
+    """名冊的每一列（範例列不算）：[{中文名, 其他寫法（已拆開）, 代號, 性別}]。"""
     out = []
     is_example = _example_filter("名冊.csv")
     with io.StringIO(csvfile.read_text(path), newline="") as f:   # 10-03 #35：Excel 另存的 Big5 也讀得了
         reader = csv.DictReader(f)
         for row in reader:
             canonical = (row.get("中文名") or "").strip()
-            code = (row.get("英文代號") or "").strip()
             if not canonical or is_example(reader.fieldnames or [], row):
                 continue
-            out.append({"寫法": canonical, "canonical": canonical, "代號": code})
-            variants = (row.get("其他寫法") or "").strip()
-            for v in re.split(r"[、,，/]", variants):
-                v = v.strip()
-                if v:
-                    out.append({"寫法": v, "canonical": canonical, "代號": code})
+            out.append({"中文名": canonical, "其他寫法": _split_spellings(row.get("其他寫法") or ""),
+                        "代號": (row.get("英文代號") or "").strip(), "性別": normalize_gender(row.get("性別"))})
+    return out
+
+
+def _read_overlay_rows(path: Path) -> tuple[list[dict], str | None]:
+    """補充檔的每一列 [{寫法, 正確名字, 性別}]（範例列不算）；回傳 (列, 警告)。檔案不存在、表頭沒有「寫法」、讀不懂＝沒有列，不丟例外。"""
+    path = Path(path)
+    if not path.is_file():
+        return [], None
+    try:
+        text = csvfile.read_text(path)
+        with io.StringIO(text, newline="") as f:
+            reader = csv.DictReader(f)
+            header = [h.strip() for h in (reader.fieldnames or []) if h]
+            if not text.strip():
+                return [], None
+            if "寫法" not in header:
+                return [], "表頭沒有「寫法」欄"
+            is_example = _example_filter(OVERLAY_FILE)
+            out = []
+            for row in reader:
+                row = {(k or "").strip(): (v or "").strip() for k, v in row.items() if k}
+                if row.get("寫法") and not is_example(header, row):
+                    out.append({"寫法": row["寫法"], "正確名字": row.get("正確名字", ""),
+                                "性別": normalize_gender(row.get("性別"))})
+            return out, None
+    except (OSError, ValueError, csv.Error):   # CsvEncodingError 是 ValueError、UnicodeError 也是
+        return [], "讀不懂這個檔（編碼或格式）"
+
+
+ALIAS_REDIRECT = "正確名字是別人的其他寫法，已改指向本名"   # 補充檔 `忽略` 的固定說法之一
+DUPLICATE = "重複的寫法（只用第一筆）"
+
+
+def _parse_overlay(path: Path, roster_rows: list[dict] | None) -> tuple[dict, str | None]:
+    """補充檔 → {"對照": {寫法: 最終正確名字}, "性別": {寫法: 男|女}, "忽略": [{寫法, 原因}]}。
+    roster_rows＝`_roster_rows` 的結果（None＝沒有名冊可對，不檢查「寫法」存不存在）。「正確名字」可以不在名冊；
+    它是名冊上別人的「其他寫法」時，改指向擁有那個寫法的那一列的中文名（不然兩邊對不上）。鏈狀解到最後一層，遇到環整條都忽略。"""
+    rows, warn = _read_overlay_rows(path)
+    roster_names = None if roster_rows is None else {r["中文名"] for r in roster_rows}
+    owner: dict[str, str] = {}   # 其他寫法 → 擁有它的那一列的中文名
+    for r in roster_rows or []:
+        for w in r["其他寫法"]:
+            owner.setdefault(w, r["中文名"])
+    ignored: list[dict] = []
+    raw: dict[str, str] = {}
+    gender: dict[str, str] = {}
+    seen: set[str] = set()
+    for r in rows:
+        k, target = r["寫法"], r["正確名字"]
+        if roster_names is not None and k not in roster_names:
+            if target or r["性別"]:
+                ignored.append({"寫法": k, "原因": "寫法不在名冊"})
+            continue
+        if k in seen:   # 同一個寫法出現第二次：整列不用（性別、正確名字都只看第一筆）
+            ignored.append({"寫法": k, "原因": DUPLICATE})
+            continue
+        seen.add(k)
+        if r["性別"]:
+            gender[k] = r["性別"]
+        if not target:
+            continue
+        if roster_names is not None and target not in roster_names and target in owner and owner[target] != k:
+            target = owner[target]
+            ignored.append({"寫法": k, "原因": ALIAS_REDIRECT})
+        elif roster_names is not None and target not in roster_names and owner.get(target) == k:
+            target = k   # 正確名字就是自己的其他寫法：算指向自己（只記一筆）
+        if target == k:
+            if not r["性別"]:   # 只填性別、正確名字寫自己：性別照用，不算被忽略
+                ignored.append({"寫法": k, "原因": "指向自己"})
+        else:   # 正確名字可以不在名冊（報名名單的真名多半不在名冊）
+            raw[k] = target
+    final: dict[str, str] = {}
+    for k in raw:
+        seen_k, cur = {k}, raw[k]
+        while cur in raw and cur not in seen_k:
+            seen_k.add(cur)
+            cur = raw[cur]
+        if cur in raw:   # 走回走過的人＝環
+            ignored.append({"寫法": k, "原因": "對照有環"})
+        else:
+            final[k] = cur
+    return {"對照": final, "性別": gender, "忽略": ignored}, warn
+
+
+def load_overlay(path: Path, roster: Path | None = None) -> dict:
+    """讀名冊補充檔本身（`名冊補充.csv`，欄位：寫法,正確名字,性別）→
+    {"對照": {寫法: 最終正確名字}, "性別": {寫法: "男"|"女"}, "忽略": [{"寫法","原因"}]}。
+    名冊用 `roster`，沒給就找補充檔旁邊的 `名冊.csv`（都沒有就不檢查「寫法」存不存在）。不存在、壞檔、表頭不對＝空結構，不丟例外。
+    「正確名字」可以不在名冊。「原因」固定說法：指向自己、對照有環、寫法不在名冊、重複的寫法、正確名字是別人的其他寫法。不印名字。"""
+    path = Path(path)
+    rp = Path(roster) if roster else path.parent / "名冊.csv"
+    rows = None
+    if rp.is_file():
+        try:
+            rows = _roster_rows(rp)
+        except (OSError, ValueError, csv.Error):
+            rows = None
+    return _parse_overlay(path, rows)[0]
+
+
+def _apply_overlay(rows: list[dict], ov: dict) -> tuple[dict, dict, dict, list[str]]:
+    """名冊的列＋解好的補充 → ({中文名: 最終名字}, {中文名: 性別}, {名冊沒有的正確名字: 性別}, 性別衝突的最終正確名字)。
+    性別以「最終正確名字那個人」為單位（併進來的列＋他自己那一列，同一個人底下每一列拿到同一個性別）：自己名冊有填就用名冊；
+    沒有用補充；再沒有就找最終那個人的（最終那個人在名冊上：名冊／補充；不在名冊：所有指向他的列的性別）。
+    同一個人底下說法不一致＝衝突：名冊自己填的互相不同→這個人每一列都當沒填（回傳的性別是空字串，呼叫端不要再退回名冊那格）；
+    名冊沒填、各列補充檔給的性別不同，或補充跟名冊那位不同→這幾列的補充性別當沒填（名冊有填的照用）。都列入衝突。"""
+    roster_names = {r["中文名"] for r in rows}
+    own: dict[str, str] = {}
+    for r in rows:
+        if r["性別"] and r["中文名"] not in own:
+            own[r["中文名"]] = r["性別"]
+    members: dict[str, list[str]] = {}   # 最終正確名字 → 名冊上算他的列（含他自己那一列）
+    for r in rows:
+        k = r["中文名"]
+        if k not in members.setdefault(ov["對照"].get(k, k), []):
+            members[ov["對照"].get(k, k)].append(k)
+    said: dict[str, dict[str, str]] = {}   # 最終正確名字 → {寫法: 補充檔給的性別}（名冊自己沒填的列，含他自己那一列）
+    for f, ks in members.items():
+        for k in ks:
+            if k not in own and ov["性別"].get(k):
+                said.setdefault(f, {})[k] = ov["性別"][k]
+    roster_said = {f: {own[k] for k in ks if k in own} for f, ks in members.items()}
+    blank = {f for f, g in roster_said.items() if len(g) > 1}   # 名冊自己就互相矛盾
+    clash = blank | {f for f, g in said.items() if len(set(g.values()) | roster_said.get(f, set())) > 1}
+    voided = {k for f in clash for k in said.get(f, {})}
+    base = {k: own.get(k) or v for k, v in ov["性別"].items() if k not in voided}
+    base.update(own)
+    new_gender = {f: next(iter(set(g.values()))) for f, g in said.items() if f not in roster_names and f not in clash}
+    gender: dict[str, str] = {}
+    for r in rows:
+        k = r["中文名"]
+        step = ov["對照"].get(k, k)
+        if step in blank:
+            gender[k] = ""
+            continue
+        g = base.get(k, "")
+        if not g and step != k:   # 對照已經解到最後一層，只需要看最終那個人
+            g = base.get(step, "") if step in roster_names else new_gender.get(step, "")
+        if g and not gender.get(k):
+            gender[k] = g
+    return dict(ov["對照"]), gender, new_gender, sorted(clash)
+
+
+def overlay_report(path: Path) -> dict:
+    """給呼叫端看補充檔套得怎麼樣（**只有數字**，不含名字、代號、逐字稿）：
+    {"有補充檔", "對照數", "新增正確名字數"（不在名冊、由對照新增的人數）, "補上性別數", "性別衝突數",
+     "重複數", "忽略數", "忽略原因": {固定說法: 幾筆}, "警告"}。`path` 是名冊.csv。"""
+    path = Path(path)
+    ovp = path.parent / OVERLAY_FILE
+    rep = {"有補充檔": ovp.is_file(), "對照數": 0, "新增正確名字數": 0, "補上性別數": 0, "性別衝突數": 0,
+           "重複數": 0, "忽略數": 0, "忽略原因": {}, "警告": None}
+    if not ovp.is_file():
+        return rep
+    try:
+        rows = _roster_rows(path) if path.exists() else None
+    except (OSError, ValueError, csv.Error):
+        rows = None
+    ov, warn = _parse_overlay(ovp, rows)   # 本機沒有（或讀不懂）名冊時，照補充檔本身算：不檢查「寫法」在不在名冊、也沒有補上性別
+    rows = rows or []
+    own = {}
+    for r in rows:
+        if r["性別"]:
+            own.setdefault(r["中文名"], r["性別"])
+    _, gender, _new_g, g_conf = _apply_overlay(rows, ov)
+    present = {r["中文名"] for r in rows}
+    why: dict[str, int] = {}
+    for x in ov["忽略"]:
+        why[x["原因"]] = why.get(x["原因"], 0) + 1
+    rep.update({"對照數": len(ov["對照"]), "警告": warn, "忽略數": len(ov["忽略"]), "忽略原因": why, "重複數": why.get(DUPLICATE, 0),
+                "新增正確名字數": len({f for f in ov["對照"].values() if f not in present}),
+                "性別衝突數": len({k for k, g in ov["性別"].items() if k in own and own[k] != g} | set(g_conf)),
+                "補上性別數": sum(1 for n in present if n not in own and gender.get(n))})
+    return rep
+
+
+def load_roster(path: Path, overlay: bool = True) -> list[dict]:
+    """讀 `名冊.csv`（欄位：中文名,其他寫法,英文代號,聲線,性別），展開成
+    [{"寫法": 中文名或其他寫法, "canonical": 中文名, "代號": 英文代號, "性別": 男|女|"", "原本canonical": 疊加前的 canonical}, ...]，
+    一個人可能對應好幾筆（本名＋其他寫法各一筆）。範本的範例列不算（#107）。
+    overlay=True 且檔名是 `名冊.csv` 時，再疊上旁邊的 `名冊補充.csv`（#332）：補充檔說某一列「其實是另一列那個人」，
+    這一列的所有寫法 canonical 都改成那個人的名字；性別名冊空白才補。那個人不在名冊時，把他自己也加成一筆
+    （寫法＝canonical＝他的名字，代號空白），多個寫法指向同一個人只加一次。補充檔不存在或壞了＝照沒有。"""
+    path = Path(path)
+    if not path.exists():
+        return []
+    rows = _roster_rows(path)
+    final: dict[str, str] = {}
+    gender: dict[str, str] = {}
+    new_gender: dict[str, str] = {}
+    if overlay and path.name == "名冊.csv":
+        ov, _warn = _parse_overlay(path.parent / OVERLAY_FILE, rows)
+        final, gender, new_gender, _conf = _apply_overlay(rows, ov)
+    out = []
+    for row in rows:
+        base = row["中文名"]
+        canonical = final.get(base, base)
+        g = gender[base] if base in gender else row["性別"]   # 空字串＝這個人名冊自己互相矛盾，當沒填（不退回名冊那一格）
+        for w in [base, *row["其他寫法"]]:
+            out.append({"寫法": w, "canonical": canonical, "代號": row["代號"], "性別": g, "原本canonical": base})
+    have = {r["寫法"] for r in out}
+    for f in dict.fromkeys(final.values()):   # 正確名字不在名冊：把他本人也加成一個寫法，逐字稿裡唸對的名字才比得到
+        if f not in have:
+            out.append({"寫法": f, "canonical": f, "代號": "", "性別": new_gender.get(f, ""), "原本canonical": f})
+            have.add(f)
     return out
 
 
