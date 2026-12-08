@@ -158,7 +158,7 @@ def test_stage3_import_new_workdir_ready_for_step4():
     job = _import(z, v2)
     assert job.state == "完成", (job.state, job.error, job.ask)
     w2 = Path(job.result["工作區"])
-    assert w2 == v2.parent / "假影片_剪輯工作區" and job.result["新建"] and job.result["去哪一步"] == "step4"
+    assert w2 == v2.parent / "假影片_剪輯工作區" and job.result["新建"] and job.result["去哪一步"] == "step3"
     assert job.result["聲線不同"] == []
     ana = json.loads((w2 / "分析結果.json").read_text(encoding="utf-8"))
     assert ana["video"] == str(v2), "原片路徑換成這台的"
@@ -364,107 +364,10 @@ def _wsl_setup(w: Path, video: Path) -> Path:
     return copy
 
 
-def test_clean_after_stage3_pack():
-    w, video = _teacher()
-    (w / "名字候選").mkdir(exist_ok=True)
-    (w / "名字候選" / "001.wav").write_bytes(b"clip")
-    try:
-        handoff.clean_copy(w, "x", kind="mac", data=_DATA)
-        raise AssertionError("還沒交接打包不能清")
-    except handoff.HandoffError:
-        pass
-    _pack(w, handoff.STAGE3)
-    # Mac：原片是原檔，只清暫存
-    plan = handoff.copy_clean_plan(w, kind="mac", data=_DATA)
-    rels = {r["相對路徑"] for r in plan["檔案"]}
-    assert "audio.flac" in rels and "名字候選/001.wav" in rels and not plan["含原片複本"]
-    assert not any(r.startswith("參考音/") for r in rels), "參考音不清"
-    try:
-        handoff.clean_copy(w, "不對的指紋", kind="mac", data=_DATA)
-        raise AssertionError("指紋不同要擋")
-    except handoff.HandoffError:
-        pass
-    r = handoff.clean_copy(w, plan["清單指紋"], kind="mac", data=_DATA)
-    assert r["省下位元組"] > 0 and not r["原片複本"]
-    assert video.is_file(), "Mac 上的原片絕對不刪"
-    assert not (w / "audio.flac").exists() and (w / "參考音" / "ref.wav").is_file() and (w / "校對" / "段落.json").is_file()
-    # WSL：工具複製進 Ubuntu 的原片複本，沒有別的工作區在用 → 一起清
-    w3, v3 = _teacher()
-    copy = _wsl_setup(w3, v3)
-    _pack(w3, handoff.STAGE3)
-    plan = handoff.copy_clean_plan(w3, kind="wsl", data=_DATA)
-    assert plan["含原片複本"]
-    r = handoff.clean_copy(w3, plan["清單指紋"], kind="wsl", data=_DATA)
-    assert r["原片複本"] and not copy.exists() and v3.is_file()
-
-
-def test_clean_copy_keeps_shared_video():
-    w, video = _teacher()
-    copy = _wsl_setup(w, video)
-    other, _v = _teacher()   # 另一個（還沒結案的）專案也用這一份
-    data = json.loads((other / "分析結果.json").read_text(encoding="utf-8"))
-    data["video"] = str(copy)
-    (other / "分析結果.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    wd.write_json(_DATA / "專案清單.json", {"專案": [str(w), str(other)]})
-    try:
-        _pack(w, handoff.STAGE3)
-        plan = handoff.copy_clean_plan(w, kind="wsl", data=_DATA)
-        assert not plan["含原片複本"]
-        handoff.clean_copy(w, plan["清單指紋"], kind="wsl", data=_DATA)
-        assert copy.is_file()
-    finally:
-        (_DATA / "專案清單.json").unlink()
-
-
-def test_clean_episode_after_handover():
-    w, video = _teacher()
-    w2 = Path(_import(_pack(w, handoff.STAGE3), _download(video)).result["工作區"])
-    copy = _wsl_setup(w2, video)
-    _partner_stage5(w2)
-    try:
-        handoff.clean_episode(w2, kind="wsl", data=_DATA)
-        raise AssertionError("還沒交出去不能整集清")
-    except handoff.HandoffError:
-        pass
-    out = Path(tempfile.mkdtemp())
-    z5 = _pack(w2, handoff.STAGE5, out)
-    info = handoff.episode_clean_info(w2, kind="wsl", data=_DATA)
-    assert info and info["含原片複本"] and info["大小"] > 0
-    # 交出去之後又改過 → 不清
-    seg = w2 / "校對" / "段落.json"
-    orig = seg.read_bytes()
-    changed = json.loads(orig.decode("utf-8"))
-    changed["測試改動"] = 1   # #300：段落.json 的比對看內容（不算起點自動修正的記號），不是看位元組，所以改一個欄位
-    seg.write_text(json.dumps(changed, ensure_ascii=False), encoding="utf-8")
-    try:
-        handoff.clean_episode(w2, kind="wsl", data=_DATA)
-        raise AssertionError("改過要擋")
-    except handoff.HandoffError as e:
-        assert "又改過" in str(e)
-    seg.write_bytes(orig)
-    # 宇軒 10-20：不再看 zip 還在不在（改由確認視窗請人確認已上傳）
-    os.rename(z5, z5.with_name("搬走.zip"))
-    r = handoff.clean_episode(w2, kind="wsl", data=_DATA)
-    assert r["省下位元組"] > 0 and not w2.exists() and not copy.exists() and video.is_file()
-
-
-def test_clean_episode_mac_keeps_video():
-    w, video = _teacher()
-    v2 = _download(video)
-    w2 = Path(_import(_pack(w, handoff.STAGE3), v2).result["工作區"])
-    _partner_stage5(w2)
-    _pack(w2, handoff.STAGE5)
-    handoff.clean_episode(w2, kind="mac", data=_DATA)
-    assert not w2.exists() and v2.is_file(), "Mac 上的原片不碰"
-
-
 def test_stage5_needs_product_and_pack_cancel():
     w, _video = _teacher()
-    try:
-        handoff.pack_items(w, handoff.STAGE5)
-        raise AssertionError("沒有成品不能第 5 步交接打包")
-    except handoff.HandoffError as e:
-        assert "第 4 步" in str(e)
+    items = handoff.pack_items(w, handoff.STAGE5)   # 快照：沒有成品也能在第 5 步打包（只是包裡沒有成品）
+    assert not [it for it in items if it.get("成品") or it.get("生成聲音")]
     out = Path(tempfile.mkdtemp())
     job = handoff.PackJob(w, out, handoff.STAGE3)
     job.cancel()
@@ -486,7 +389,7 @@ def test_stage5_needs_product_and_pack_cancel():
 # ---------------------------------------------------------------------------
 
 def test_m1_change_during_pack_is_a_change():
-    """打包寫完 zip 後、記錄之前改了卡片：交接時的樣子用包裡的內容，所以算「又改過」，清掉這集擋下。"""
+    """打包寫完 zip 後、記錄之前改了卡片：交接時的樣子用包裡的內容，所以算「又改過」，清掉（移出）擋下。"""
     w, video = _teacher()
     w2 = Path(_import(_pack(w, handoff.STAGE3), _download(video)).result["工作區"])
     _partner_stage5(w2)
@@ -499,11 +402,11 @@ def test_m1_change_during_pack_is_a_change():
     assert job.state == "已存好"
     assert handoff.changes_after_export(w2) == ["修改需求/卡片.json"]
     try:
-        handoff.clean_episode(w2, kind="mac", data=_DATA)
+        handoff.move_out(w2, handoff.last_export(w2, handoff.STAGE5), kind="mac", data=_DATA)
         raise AssertionError("改過要擋")
     except handoff.HandoffError as e:
-        assert "又改過" in str(e)
-    assert w2.is_dir()
+        assert "又改過" in str(e) and e.code == "P07"
+    assert (w2 / "輸出" / "成品_v1_0-3_sw.mp4").is_file() and not handoff.moved_out(w2)
 
 
 def test_m2_server_written_files_are_not_changes():
@@ -519,7 +422,6 @@ def test_m2_server_written_files_are_not_changes():
     chk.update({"看過區段": [[0, 5]], "成品長度": 180.0, "成品檔指紋": [1, 2]})
     wd.write_json(w2 / "覆核" / "成品檢查.json", chk)
     assert handoff.changes_after_export(w2) == []
-    assert handoff.episode_clean_check(w2, kind="mac", data=_DATA) is None
     chk["逐筆"] = {"x": {"結果": "退回"}}   # 人按的退回：算改過
     wd.write_json(w2 / "覆核" / "成品檢查.json", chk)
     assert handoff.changes_after_export(w2) == ["覆核/成品檢查.json"]
@@ -625,24 +527,6 @@ def test_s7_symlinked_subfolder_is_not_written_through():
     job = _import(z, v2)
     assert job.state == "失敗" and "捷徑" in job.error
     assert not list(outside.iterdir()), "不能寫到工作區外"
-
-
-def test_s3_teacher_own_workdir_has_no_clean_episode():
-    w, video = _teacher()
-    w2 = Path(_import(_pack(w, handoff.STAGE3), _download(video)).result["工作區"])
-    _partner_stage5(w2)
-    _pack(w2, handoff.STAGE5)
-    assert handoff.episode_clean_info(w2, kind="mac", data=_DATA)
-    # 老師自己（第 1 步建的）按了第 5 步交接打包：不出現「清掉這集」、也清不掉
-    _partner_stage5(w)
-    _pack(w, handoff.STAGE5)
-    assert handoff.handed_over(w) and handoff.episode_clean_info(w, kind="mac", data=_DATA) is None
-    try:
-        handoff.clean_episode(w, kind="mac", data=_DATA)
-        raise AssertionError("老師自己的工作區不能整集清")
-    except handoff.HandoffError as e:
-        assert "從頭做的" in str(e)
-    assert w.is_dir()
 
 
 def test_machine_label_stable_and_no_hostname():
