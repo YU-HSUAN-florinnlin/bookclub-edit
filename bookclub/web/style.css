@@ -280,6 +280,10 @@ html, body {
 .tool-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px; background: transparent; color: var(--fg);
   border: none; border-radius: 8px; font-size: 14px; text-align: left; }
 .tool-btn:hover, .tool-btn.open { background: var(--hover-bg); color: var(--fg); }
+.ver-btn { display: block; width: 100%; padding: 4px 8px; background: transparent; border: none; border-radius: 8px;
+  color: var(--fg); opacity: .6; font-size: 12px; text-align: left; }
+.ver-btn:hover { background: var(--hover-bg); color: var(--fg); opacity: 1; }
+.app.nav-collapsed .ver-btn { display: none; }
 .tool-btn.active { background: var(--accent-bg); color: var(--accent); font-weight: bold; }
 .tool-btn:focus-visible, .tool-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tool-btn-icon { flex: 0 0 20px; display: block; }
