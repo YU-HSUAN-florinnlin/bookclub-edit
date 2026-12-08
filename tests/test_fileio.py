@@ -656,8 +656,8 @@ def test_pick_folder_uses_resident_picker():
     saved = fileio.MAC_PICKER
     env = {"BOOKCLUB_FOLDER_PICKER": "1"}
     try:
-        fileio.MAC_PICKER = FakeMP("/Users/x/打包")
-        assert fileio.pick_folder("存哪裡", method="mac", run=lambda *a, **k: 1 / 0, env=env) == Path("/Users/x/打包")
+        fileio.MAC_PICKER = FakeMP("/Volumes/隨身碟/打包")
+        assert fileio.pick_folder("存哪裡", method="mac", run=lambda *a, **k: 1 / 0, env=env) == Path("/Volumes/隨身碟/打包")
         assert fileio.MAC_PICKER.sent == [("存哪裡", (), True)]
         fileio.MAC_PICKER = FakeMP(None)
         assert fileio.pick_folder("取消", method="mac", run=lambda *a, **k: 1 / 0, env=env) is None
