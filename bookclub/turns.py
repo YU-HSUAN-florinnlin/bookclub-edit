@@ -699,6 +699,14 @@ def page_data(workdir: str | Path) -> dict:
     # 09-29「學員是誰」改兩欄：左邊選本名（最後一個選項是老師），右邊每個本名在這支影片用哪個英文代號
     data["本名選項"] = sorted({r["canonical"] for r in roster if r.get("canonical")})
     data["名冊代號"] = {r["canonical"]: r["代號"] for r in roster if r.get("canonical") and r["代號"]}
+    # #332：舊集數存的本名被補充檔併走（疊加後它不再是本名）時，選項照樣放進去，畫面才對得回「已指定」；存檔內容不改
+    used = {p.get("本名") for p in data["學員"].values()} | set((data.get("本名代號") or {}))
+    for r in roster:
+        old = r.get("原本canonical")
+        if old and old in used and old not in data["本名選項"]:
+            data["本名選項"] = sorted([*data["本名選項"], old])
+            if r["代號"]:
+                data["名冊代號"].setdefault(old, r["代號"])
     from bookclub.config import load_settings
 
     data["老師名稱"] = load_settings().teacher.name

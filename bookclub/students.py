@@ -300,8 +300,9 @@ def estimate_student_f0(workdir: Path, spans: list[tuple[float, float]], max_s: 
 
 
 def roster_gender(real: str | None, workdir: str | Path | None = None) -> str | None:
-    """名冊（用本名找）這個人有填性別就回傳「男」「女」。09-30：名冊拿掉代號欄後改用本名找（以前用代號找，永遠找不到）。"""
-    from bookclub import csvfile, handoff
+    """名冊（用本名找）這個人有填性別就回傳「男」「女」。09-30：名冊拿掉代號欄後改用本名找（以前用代號找，永遠找不到）。
+    #332：走名冊補充檔的疊加規則（名冊那一列 → 補充檔 → 「同一人是…」指到的那個人）；認 男／女、男性／女性、M／F、Male／Female。"""
+    from bookclub import handoff, names
 
     if not real:
         return None
@@ -310,11 +311,9 @@ def roster_gender(real: str | None, workdir: str | Path | None = None) -> str | 
     for path in handoff.setting_paths(workdir, "名冊.csv"):
         if not path.is_file():
             continue
-        for r in csvfile.read_rows(path):   # 10-03 第九批 #35：Excel 另存的 Big5 也讀得了
-            names = [(r.get("中文名") or "").strip()] + [x.strip() for x in re.split(r"[、,，/]", r.get("其他寫法") or "")]
-            if real in [n for n in names if n]:
-                g = (r.get("性別") or "").strip()
-                return "男" if g.startswith("男") else "女" if g.startswith("女") else None
+        hits = [r for r in names.load_roster(path) if r["寫法"] == real]   # 10-03 第九批 #35：Excel 另存的 Big5 也讀得了
+        if hits:
+            return next((r["性別"] for r in hits if r["性別"]), None)
     return None
 
 

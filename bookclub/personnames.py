@@ -271,9 +271,11 @@ def add_roster_alias(real: str, aliases: list[str]) -> list[str]:
     from bookclub.config import data_dir
 
     rows = names.load_roster(data_dir() / "名冊.csv")
-    have = {r["寫法"] for r in rows if r["canonical"] == real}
+    final = next((r["canonical"] for r in rows if r["原本canonical"] == real), real)   # #332：這一列被補充檔併到別人時，看併過去的那個人（沒有補充檔＝real 自己）
+    have = {r["寫法"] for r in rows if r["canonical"] == final}
     # 第二輪審查 3：已經是名冊上別列本名的不加（同一個寫法兩列都有，換成誰要看列的順序）；這一集由「同一人」蓋過去
-    others = {r["canonical"] for r in rows if r["canonical"] != real}
+    others = {r["canonical"] for r in rows if r["canonical"] != final}
+    others |= {r["原本canonical"] for r in rows if r["canonical"] != final}   # #332：被補充檔併走的舊本名，名冊檔裡仍是別人那一列
     aliases = [a for a in aliases if a and a.strip() not in others]
     if not have or all(not a.strip() or a.strip() in have or a.strip() == real for a in aliases):
         return []
@@ -367,7 +369,7 @@ def mentioned(workdir: str | Path, chosen: set[str] | None = None,
         """這一列在這一集算誰（跟下面 `canon` 同一套）：同一人 → 那位；這一集自己決定的寫法 → 名字本身；其他 → 名冊本名或名字。"""
         d = dec.get(p["名字"]) or {}
         if d.get("做法") == "是上面的學員" and d.get("同一人"):
-            return d["同一人"]
+            return roster_canon.get(d["同一人"], d["同一人"])   # #332：那位被補充檔併走時算併過去的人
         if p["名字"] in spell:
             return p["名字"]
         return roster_canon.get(p["名字"]) or p.get("名冊本名") or p["名字"]
@@ -405,7 +407,7 @@ def mentioned(workdir: str | Path, chosen: set[str] | None = None,
         d = dec.get(p["名字"], {})
         canon = p.get("名冊本名") or p["名字"]
         if d.get("做法") == "是上面的學員" and d.get("同一人"):
-            canon = d["同一人"]
+            canon = roster_canon.get(d["同一人"], d["同一人"])
         elif p["名字"] in spell:
             canon = p["名字"]   # 這一集自己決定：代號看這個名字自己的
         # 1016-3：③ 選了「同一人：某某」的照樣列在 ③（可以改決定），不當成 ② 的學員
@@ -443,7 +445,7 @@ def mentioned(workdir: str | Path, chosen: set[str] | None = None,
                     "② 已決定": in_two,
                     "做法": "換成代號" if in_two else how,
                     "代號": codes.get(canon) if (in_two or how in ("換成代號", "是上面的學員")) else None,
-                    "同一人": d.get("同一人"),
+                    "同一人": roster_canon.get(d.get("同一人"), d.get("同一人")) if d.get("同一人") else d.get("同一人"),   # 畫面選單是疊加後的本名；存檔的決定不改
                     "名冊上是別人": spell[p["名字"]][2] if p["名字"] in spell and d.get("做法") != "是上面的學員" else None,
                     # 10-18 #250（推翻 1016-3「名冊上的人照樣拿掉」）：名冊上的人選不用處理／不是名字也照原聲留著，
                     # ③ 那列寫灰字「照原聲留著，第 5 步『需留意』會列出來」
@@ -533,9 +535,14 @@ def _decide(workdir: str | Path, name: str, how: str, code: str | None = None, s
         from bookclub import names
         from bookclub.config import data_dir
 
-        roster = {r["canonical"]: r["代號"] for r in names.load_roster(data_dir() / "名冊.csv") if r.get("canonical")}
-        if same_as in roster:
-            alias_added = {"本名": same_as, "寫法": add_roster_alias(same_as, [name, *p["其他寫法"]])}
+        # #332：補充檔把名冊上的人併成別人（甚至名冊外的真名）時，新寫法補進名冊上那一列的「其他寫法」，
+        # 別支影片也算同一個人；找不到這種列（名冊檔裡沒有人併到這位）才新增
+        file_rows = {r["中文名"] for r in names._roster_rows(data_dir() / "名冊.csv")}
+        final = epcodes.overlay_remap(roster_rows).get(same_as, same_as)
+        hosts = [r["原本canonical"] for r in roster_rows if r["canonical"] == final and r["原本canonical"] in file_rows]
+        if hosts:
+            host = same_as if same_as in hosts else hosts[0]
+            alias_added = {"本名": host, "寫法": add_roster_alias(host, [name, *p["其他寫法"]])}
         else:
             added = int(add_to_roster(name, p["其他寫法"]))
         rescan = True
