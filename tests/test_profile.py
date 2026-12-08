@@ -304,5 +304,40 @@ def test_duplicate_rows_merge_same_row_groups():
     assert profile.roster_duplicate_rows(d / "名冊.csv") == [[2, 3]]
 
 
+def _only_csv_zip(extra: dict[str, bytes] | None = None) -> Path:
+    zp = _dir({}) / "包.zip"
+    with zipfile.ZipFile(zp, "w") as z:
+        z.writestr("名冊補充.csv", "寫法,正確名字,性別\n小美,王小美,女\n")
+        for n, b in (extra or {}).items():
+            z.writestr(n, b)
+    return zp
+
+
+def test_voice_message_when_package_has_no_voices_depends_on_usable_local_voices():
+    """#332：只匯入補充檔時，「這台本來就有」要看這台第 4 步用得到的聲線，不是有沒有 .wav。"""
+    # 本機有可用聲線（男 N／女 N 加同名逐字稿）→ 本來就有
+    dst = _voice_dir()
+    v = profile.import_profile(_only_csv_zip(), root=dst)["匿名聲線"]
+    assert "本來就有" in v["說明"] and v["新增"] == 0, v
+    # 本機只有用不到的 .wav（沒有逐字稿、或名字不是男／女 N）→ 不能說本來就有
+    dst = _dir({})
+    _silent_wav(dst / "聲線" / "候選_0928" / "男1.wav")                 # 缺同名 .txt，第 4 步不用
+    _silent_wav(dst / "聲線" / "雜音.wav")
+    v = profile.import_profile(_only_csv_zip(), root=dst)["匿名聲線"]
+    assert "本來就有" not in v["說明"] and "設定包裡沒有" in v["說明"], v
+    # 設定包自己帶了不是男／女開頭的 wav，本機也沒有可用聲線 → 不能說本來就有
+    dst = _dir({})
+    v = profile.import_profile(_only_csv_zip({"聲線/候選_0928/雜音.wav": b"x"}), root=dst)["匿名聲線"]
+    assert "本來就有" not in v["說明"] and "設定包裡沒有" in v["說明"] and v["男"] == 0 and v["女"] == 0, v
+    # 設定包有帶聲線 → 照數量說，不提本來就有
+    src = _voice_dir()
+    out = profile.export_profile(src / "包.zip", root=src)
+    v = profile.import_profile(out["檔案"], root=_voice_dir())["匿名聲線"]
+    assert "本來就有" not in v["說明"] and "匿名聲線：男 2 個、女 1 個" in v["說明"], v
+    # 本機什麼聲線都沒有、設定包也沒有 → 設定包裡沒有
+    v = profile.import_profile(_only_csv_zip(), root=_dir({}))["匿名聲線"]
+    assert "設定包裡沒有" in v["說明"] and "本來就有" not in v["說明"], v
+
+
 if __name__ == "__main__":
     sys.exit(_run_all())

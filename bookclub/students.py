@@ -299,22 +299,26 @@ def estimate_student_f0(workdir: Path, spans: list[tuple[float, float]], max_s: 
     return median_f0(x, sr)
 
 
-def roster_gender(real: str | None, workdir: str | Path | None = None) -> str | None:
-    """名冊（用本名找）這個人有填性別就回傳「男」「女」。09-30：名冊拿掉代號欄後改用本名找（以前用代號找，永遠找不到）。"""
-    from bookclub import csvfile, handoff
+def roster_gender(real: str | None, workdir: str | Path | None = None, cache: dict | None = None) -> str | None:
+    """名冊（用本名找）這個人有填性別就回傳「男」「女」。09-30：名冊拿掉代號欄後改用本名找（以前用代號找，永遠找不到）。
+    #332：走名冊補充檔的疊加規則（名冊那一列 → 補充檔 → 「同一人是…」指到的那個人）；認 男／女、男性／女性、M／F、Male／Female。
+    `cache`：一次呼叫範圍內的快取 dict（逐列問的呼叫端傳同一個，名冊只讀一次）。"""
+    from bookclub import handoff, names
 
     if not real:
         return None
 
     # 33 號設計 #259：有設定快照先讀快照（跟交接那台一致），快照沒有這個人再查本機名冊（審查 M4）
-    for path in handoff.setting_paths(workdir, "名冊.csv"):
-        if not path.is_file():
-            continue
-        for r in csvfile.read_rows(path):   # 10-03 第九批 #35：Excel 另存的 Big5 也讀得了
-            names = [(r.get("中文名") or "").strip()] + [x.strip() for x in re.split(r"[、,，/]", r.get("其他寫法") or "")]
-            if real in [n for n in names if n]:
-                g = (r.get("性別") or "").strip()
-                return "男" if g.startswith("男") else "女" if g.startswith("女") else None
+    if cache is not None and "roster_rows" in cache:
+        files = cache["roster_rows"]
+    else:
+        files = [names.load_roster(p) for p in handoff.setting_paths(workdir, "名冊.csv") if p.is_file()]   # 10-03 第九批 #35：Excel 另存的 Big5 也讀得了
+        if cache is not None:
+            cache["roster_rows"] = files
+    for rows in files:
+        hits = [r for r in rows if r["寫法"] == real]
+        if hits:
+            return next((r["性別"] for r in hits if r["性別"]), None)
     return None
 
 

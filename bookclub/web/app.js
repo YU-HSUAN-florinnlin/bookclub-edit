@@ -970,6 +970,11 @@ async function renderExecuteBody() {
     const st = document.getElementById("exStart"), en = document.getElementById("exEnd");   // 開發者設定才有這兩格
     const body = { start: (st && st.value.trim()) || null, end: (en && en.value.trim()) || null,
       methods: [document.getElementById("exMethod").value] };
+    // 1204-1（#326）：沒有代號的人名一個一個列出來，按了才開始（仍然不擋：這幾位成品照原聲念本名）
+    const noCode = pre["缺代號人名"] || [];
+    if (noCode.length && !(await uiConfirm({ title: `有 ${noCode.length} 位沒有代號`, ok: "這幾位照原聲念本名", cancel: "先回去選代號",
+      message: ["這幾位這一集沒有代號，成品裡用到的地方會照原聲念出本名：", ...noCode.map((n) => `• ${n}`),
+        "要換成代號，到第 3 步 ②③ 選，或按「幫還沒代號的自動配」。"].join("\n") }))) return;
     let started;
     try { started = await apiPost("/api/execute/start", body, { quiet: true }); } catch (e) { uiErrorAlert({ title: "無法開始", message: e.message, where: "第 4 步・開始執行" }); return; }
     // 從第 5 步狀態卡「到第 4 步 →」過來的：記下這次的開始時間，跑完自動跳回第 5 步（跟以前第 5 步「重做這幾張」一樣）
@@ -981,7 +986,7 @@ async function renderExecuteBody() {
     auto.disabled = true;
     try {
       const r = await apiPost("/api/codes/auto", {});
-      if (r["代號不夠"]) uiAlert({ title: "代號不夠用", message: "代號名單不夠用，剩下的請到第 3 步 ②③ 自己打新代號。" });
+      if (r["代號不夠"] || (r["留白"] || []).length) await rvAutoResultShow(r, "代號");   // 1204-1（#326）：跟第 3 步同一個視窗（review.js）
     } catch (e) { return; }
     await renderExecuteBody();
   });
@@ -1291,9 +1296,14 @@ async function renderProfile() {
     "敏感詞.csv": "公司名、地名等要換掉的詞，與替代詞",
     "名字排除清單.csv": "確認不是名字的詞（地名、疊字誤抓），之後自動不列入候選",
     "發音對照表.csv": "老師 AI 聲音念偏的詞，換成接近台灣口音的寫法",
+    "名冊補充.csv": "哪些寫法其實是同一個人、每個人的性別；疊加在名冊上，名冊原本的檔不動",
   };
+  // #332：補充檔套用結果（只有數字）
+  const applied = (a) => !a ? "" : `<div class="muted">套用結果：${a["對照數"]} 筆對成同一人、補上 ${a["補上性別數"]} 個性別${
+    a["忽略數"] ? `；有 ${a["忽略數"]} 筆沒套用（${Object.entries(a["忽略原因"] || {}).map(([k, v]) => `${k} ${v} 筆`).join("、")}）` : ""}${
+    a["性別衝突數"] ? `；${a["性別衝突數"]} 位性別填得不一致，先當沒填` : ""}</div>`;
   const rows = Object.entries(d["檔案"]).map(([name, f]) => `<tr>
-      <td><b>${esc(name.replace(".csv", ""))}</b><div class="muted">${esc(desc[name] || "")}</div>
+      <td><b>${esc(name.replace(".csv", ""))}</b><div class="muted">${esc(desc[name] || "")}</div>${applied(f["套用結果"])}
         ${name === "名冊.csv" && (f["代號"] || []).length ? `<div class="muted">代號：${esc(f["代號"].join("、"))}${f["沒有代號的筆數"] ? `（另有 ${f["沒有代號的筆數"]} 筆還沒有代號）` : ""}</div>` : ""}
         ${f["範例列"] ? `<div class="muted">裡面還有範本的範例列 ${f["範例列"]} 筆（範例學員、範例公司名稱這類示範資料），用不到可以從檔案刪掉；匯出設定包不會帶</div>` : ""}
         ${(f["重複寫法列"] || []).length ? `<div class="rv-warnline">同一個寫法出現在兩列以上：${esc(f["重複寫法列"].map((g) => `第 ${g.join("、")} 列`).join("；"))}（標題列算第 1 列）。同一處名字會同時比中這幾列的人；是同一人的話到名冊把重複的那一列刪掉或合併，不是同一人就留著，第 3 步卡片上再選是哪一位。</div>` : ""}</td>
@@ -1314,7 +1324,7 @@ async function renderProfile() {
       </details></div>
     <h2>設定包（給協作夥伴）</h2>
     <div class="card">
-      <p>匯出：名冊、敏感詞、名字排除清單、發音對照表、進階設定，與第 4 步學員重念用的替代聲音，打包成一個 zip。名冊含學員本名，只傳給協作夥伴。</p>
+      <p>匯出：名冊、名冊補充、敏感詞、名字排除清單、發音對照表、進階設定，與第 4 步學員重念用的替代聲音，打包成一個 zip。名冊含學員本名，只傳給協作夥伴。</p>
       <p><a href="/api/profile/export.zip"><button>匯出設定包</button></a></p>
       <p style="margin-top:18px">匯入：每個清單以第一欄當鑰匙，新的加進去、已經有的不動；同一鑰匙內容不同，保留這台電腦的並列出衝突。這台電腦表頭沒有的欄位不會匯入，匯入結果會列出來；範本的範例列不匯入。</p>
       <p><input type="file" id="profFile" accept=".zip"> <button id="profImport" class="secondary">匯入設定包</button></p>
@@ -1847,3 +1857,12 @@ document.addEventListener("keydown", (e) => {   // 第 2 步：← → 切換候
   if (e.key === "ArrowLeft") { e.preventDefault(); refsGo(refsPointer - 1, true); }
   if (e.key === "ArrowRight") { e.preventDefault(); refsGo(refsPointer + 1, true); }
 });
+
+// #336：左下角版本按鈕，按了看這一版多了什麼（內容在 whatsnew.js）
+(function () {
+  const btn = typeof document !== "undefined" && document.getElementById("verBtn");
+  if (!btn || typeof WHATSNEW === "undefined") return;
+  btn.textContent = `版本 ${WHATSNEW["版本"]}`;
+  btn.addEventListener("click", () => uiAlert({ title: `版本 ${WHATSNEW["版本"]}：這一版多了什麼`,
+    message: WHATSNEW["重點"].map((x) => `• ${x}`).join("\n") }));
+})();

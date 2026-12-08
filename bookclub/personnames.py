@@ -27,6 +27,7 @@ from bookclub import csvfile
 from bookclub import workdir as wd
 
 KINDS = ("學員", "老師本人", "書中人物或作者", "其他人", "不確定")
+GENDERS = ("男", "女", "不確定")   # 人名清單每個名字的「性別」欄（AI 推測，給代號依性別配對用；舊檔沒有這欄＝尚未判斷）
 NEED_CODE_KINDS = ("學員", "其他人", "不確定")   # 名冊上沒有、又是這幾種 → 第 3 步要人決定換成哪個代號
 
 PROMPT = """你在協助剪輯一支讀書會的 Zoom 錄影，要把學員的個資去識別化。請找出逐字稿裡**所有**出現的人名，一個都不要漏。
@@ -37,6 +38,8 @@ PROMPT = """你在協助剪輯一支讀書會的 Zoom 錄影，要把學員的�
 - 書裡的人物、作者、名人（也要列，標成「書中人物或作者」）
 逐字稿是語音轉文字，名字常被轉成同音字或拆開，請依前後文判斷（例如老師點名「○○你要不要分享」）。
 一般詞語（例如「大家」「同學」「老師」「媽媽」「朋友」）不是名字，不要列。
+每個名字也判斷「性別」：男、女、不確定。要看前後文與稱呼（例如「他」「她」「姐」「哥」）；沒有把握就寫不確定，不准猜；
+只叫姓、中性的名字一律不確定。
 
 下面是逐字稿，每行格式：「行號|說話者|時間|文字」，說話者是「老師」或「學員」（聲音辨識的結果，可能有錯）。
 
@@ -44,7 +47,7 @@ PROMPT = """你在協助剪輯一支讀書會的 Zoom 錄影，要把學員的�
 
 只輸出 JSON，不要其他文字，格式：
 {{"人名": [{{"名字": "最常見的寫法", "其他寫法": ["逐字稿裡其他寫法"], "是誰": "學員|老師本人|書中人物或作者|其他人|不確定",
-  "行號": [出現的行號], "說明": "一句話說明判斷依據"}}]}}
+  "行號": [出現的行號], "性別": "男|女|不確定", "說明": "一句話說明判斷依據"}}]}}
 """
 
 
@@ -78,8 +81,100 @@ def parse_reply(text: str, n_lines: int) -> list[dict]:
         kind = p.get("是誰") if p.get("是誰") in KINDS else "不確定"
         alts = [a.strip() for a in p.get("其他寫法", []) if isinstance(a, str) and a.strip() and a.strip() != name]
         out.append({"名字": name, "其他寫法": sorted(set(alts)), "是誰": kind, "行號": lines,
-                    "說明": str(p.get("說明") or "")[:120]})
+                    "性別": _gender(p.get("性別")), "說明": str(p.get("說明") or "")[:120]})
     return out
+
+
+def _gender(v) -> str:
+    """Claude 回的性別 → 男／女／不確定（其他值一律不確定）。"""
+    return v if v in GENDERS else "不確定"
+
+
+GENDER_PROMPT = """下面是一支讀書會逐字稿裡出現的人名，每個名字附最多 3 行前後文（格式「行號|說話者|時間|文字」，語音轉文字，可能有錯）。
+請判斷每個名字的性別：男、女、不確定。要看前後文與稱呼（例如「他」「她」「姐」「哥」）；沒有把握就寫不確定，不准猜；
+只叫姓、中性的名字一律不確定。
+
+{items}
+
+只輸出 JSON，不要其他文字，格式：{{"性別": [{{"名字": "上面的名字", "性別": "男|女|不確定"}}]}}
+"""
+
+
+def fill_genders(workdir: str | Path, *, call=None, log=print, force: bool = False) -> dict:
+    """舊人名清單沒有「性別」欄的名字，另外問一次 Claude 只補性別（不重做整份清單，不改 id／行號／其他欄位）。
+    已經有性別的不重問（`force` 全部重問）。失敗不丟例外，回傳 `失敗: True`、檔案不動。"""
+    from bookclub.config import load_settings
+
+    workdir = Path(workdir).expanduser()
+    path = people_path(workdir)
+    data = wd.read_json(path, default=None) or {}
+    todo = [p for p in data.get("人名", []) if force or "性別" not in p]
+    res = {"補了": 0, "不確定": 0, "失敗": False}
+    if not todo:
+        return res
+    speakers = wd.read_json(wd.speakers_path(workdir), default={}) or {}
+    sentences = speakers.get("sentences") or (wd.read_json(wd.merged_transcript_path(workdir), default={}) or {}).get("sentences", [])
+    lines = format_lines(sentences).splitlines() if sentences else []
+    blocks = []
+    for p in todo:
+        ctx = [lines[i] for i in p.get("行號", []) if 0 <= i < len(lines)][:3]
+        also = f"（也寫成：{'、'.join(p['其他寫法'])}）" if p.get("其他寫法") else ""
+        blocks.append(f"名字：{p['名字']}{also}\n" + "\n".join(ctx))
+    try:
+        if call is None:
+            from bookclub.turns import call_claude as call
+        reply = call(GENDER_PROMPT.format(items="\n\n".join(blocks)), load_settings().claude_models.turns)
+        m = re.search(r"\{.*\}", reply, re.S)
+        if not m:
+            raise ValueError("Claude 的回覆裡找不到 JSON")
+        got = {str(x.get("名字") or "").strip(): _gender(x.get("性別"))
+               for x in json.loads(m.group(0)).get("性別", []) if isinstance(x, dict)}
+    except Exception as exc:  # noqa: BLE001 — 不擋其他步驟
+        log(f"[人名清單] 補性別失敗：{exc}")
+        res["失敗"] = True
+        return res
+    for p in todo:
+        p["性別"] = got.get(p["名字"], "不確定")   # 回覆漏掉的算不確定
+        res["補了"] += 1
+        res["不確定"] += p["性別"] == "不確定"
+    wd.write_json(path, data)
+    log(f"[人名清單] 補性別：{res['補了']} 個名字（不確定 {res['不確定']}）")
+    return res
+
+
+def ai_gender(workdir: str | Path, real: str, ctx: dict | None = None) -> tuple[str | None, str]:
+    """代號依性別配對用：這個人（名冊本名或名字）在人名清單裡所有寫法的「性別」合起來看。
+    ③ 選了「是上面的學員」（同一人）的兩列併成同一人。
+    全部同一性別（不確定的不算）→ (性別, "AI 推測")；有男有女 → (None, "AI 推測不一致")；沒有把握或沒欄位 → (None, "沒有 AI 推測")。
+    `ctx`：一次呼叫範圍內的快取 dict（逐列問的呼叫端傳同一個，人名清單、名冊、決定只讀一次）。"""
+    from bookclub import epcodes, names
+
+    workdir = Path(workdir)
+    ctx = {} if ctx is None else ctx
+    if "ai" not in ctx:
+        ctx["ai"] = ((wd.read_json(people_path(workdir), default=None) or {}).get("人名", []),
+                     epcodes._union(names.load_roster, workdir, "名冊.csv"),
+                     wd.read_json(decisions_path(workdir), default={}) or {})
+    people, roster, dec = ctx["ai"]
+
+    def spellings(x: str) -> set[str]:
+        return {x} | {r["寫法"] for r in roster if r["canonical"] == x}
+
+    mine = spellings(real)
+    same = [(n, d["同一人"]) for n, d in dec.items()
+            if isinstance(d, dict) and d.get("做法") == "是上面的學員" and d.get("同一人")]
+    for _ in range(2):   # 同一人連起來的兩邊都算（甲選了「同一人：乙」，乙的列與甲的列併起來看）
+        for n, other in same:
+            if n in mine:
+                mine |= spellings(other)
+            if other in mine:
+                mine |= spellings(n)
+    seen = {p.get("性別") for p in people
+            if p.get("名冊本名") == real or mine & {p["名字"], *p.get("其他寫法", [])}}
+    known = seen & {"男", "女"}
+    if len(known) == 1:
+        return known.pop(), "AI 推測"
+    return (None, "AI 推測不一致") if known else (None, "沒有 AI 推測")
 
 
 def match_roster(people: list[dict], roster: list[dict]) -> None:
@@ -271,9 +366,11 @@ def add_roster_alias(real: str, aliases: list[str]) -> list[str]:
     from bookclub.config import data_dir
 
     rows = names.load_roster(data_dir() / "名冊.csv")
-    have = {r["寫法"] for r in rows if r["canonical"] == real}
+    final = next((r["canonical"] for r in rows if r["原本canonical"] == real), real)   # #332：這一列被補充檔併到別人時，看併過去的那個人（沒有補充檔＝real 自己）
+    have = {r["寫法"] for r in rows if r["canonical"] == final}
     # 第二輪審查 3：已經是名冊上別列本名的不加（同一個寫法兩列都有，換成誰要看列的順序）；這一集由「同一人」蓋過去
-    others = {r["canonical"] for r in rows if r["canonical"] != real}
+    others = {r["canonical"] for r in rows if r["canonical"] != final}
+    others |= {r["原本canonical"] for r in rows if r["canonical"] != final}   # #332：被補充檔併走的舊本名，名冊檔裡仍是別人那一列
     aliases = [a for a in aliases if a and a.strip() not in others]
     if not have or all(not a.strip() or a.strip() in have or a.strip() == real for a in aliases):
         return []
@@ -367,7 +464,7 @@ def mentioned(workdir: str | Path, chosen: set[str] | None = None,
         """這一列在這一集算誰（跟下面 `canon` 同一套）：同一人 → 那位；這一集自己決定的寫法 → 名字本身；其他 → 名冊本名或名字。"""
         d = dec.get(p["名字"]) or {}
         if d.get("做法") == "是上面的學員" and d.get("同一人"):
-            return d["同一人"]
+            return roster_canon.get(d["同一人"], d["同一人"])   # #332：那位被補充檔併走時算併過去的人
         if p["名字"] in spell:
             return p["名字"]
         return roster_canon.get(p["名字"]) or p.get("名冊本名") or p["名字"]
@@ -401,11 +498,12 @@ def mentioned(workdir: str | Path, chosen: set[str] | None = None,
         if c.get("sentence_id"):
             e["句子"].append(c["sentence_id"])
     out = []
+    gctx: dict = {}   # 每列都問 AI 推測性別：人名清單、名冊、決定只讀一次
     for p in people + list(extra.values()):
         d = dec.get(p["名字"], {})
         canon = p.get("名冊本名") or p["名字"]
         if d.get("做法") == "是上面的學員" and d.get("同一人"):
-            canon = d["同一人"]
+            canon = roster_canon.get(d["同一人"], d["同一人"])
         elif p["名字"] in spell:
             canon = p["名字"]   # 這一集自己決定：代號看這個名字自己的
         # 1016-3：③ 選了「同一人：某某」的照樣列在 ③（可以改決定），不當成 ② 的學員
@@ -443,7 +541,7 @@ def mentioned(workdir: str | Path, chosen: set[str] | None = None,
                     "② 已決定": in_two,
                     "做法": "換成代號" if in_two else how,
                     "代號": codes.get(canon) if (in_two or how in ("換成代號", "是上面的學員")) else None,
-                    "同一人": d.get("同一人"),
+                    "同一人": roster_canon.get(d.get("同一人"), d.get("同一人")) if d.get("同一人") else d.get("同一人"),   # 畫面選單是疊加後的本名；存檔的決定不改
                     "名冊上是別人": spell[p["名字"]][2] if p["名字"] in spell and d.get("做法") != "是上面的學員" else None,
                     # 10-18 #250（推翻 1016-3「名冊上的人照樣拿掉」）：名冊上的人選不用處理／不是名字也照原聲留著，
                     # ③ 那列寫灰字「照原聲留著，第 5 步『需留意』會列出來」
@@ -456,6 +554,8 @@ def mentioned(workdir: str | Path, chosen: set[str] | None = None,
                     "名冊現在有": bool(d.get("做法") in ("不用處理", "不是名字") and not d.get("自動配")
                                      and any(w in spellings and epcodes.at_map(p["名字"], d, ws_of(p)).get(w) == "" for w in ws_of(p))),   # 1016-3：③ 那列提醒（選不用處理會念出原名）
                     "自動配": bool(d.get("自動配")) and not in_two,   # 10-07：程式自動配的代號（算決定好，人沒改過）
+                    "自動配依據": (d.get("自動配依據") or "") if d.get("自動配") and not in_two else "",   # 12-04 #326：名冊／聲音／AI 推測
+                    "AI 推測性別": None if p.get("名冊本名") else ai_gender(workdir, p["名字"], gctx)[0],   # 12-04 #326：只有名冊外的名字給（名冊上的人用名冊／聲音，沒有＝None）
                     "已決定": in_two or bool(d.get("做法"))})
     return out
 
@@ -533,9 +633,14 @@ def _decide(workdir: str | Path, name: str, how: str, code: str | None = None, s
         from bookclub import names
         from bookclub.config import data_dir
 
-        roster = {r["canonical"]: r["代號"] for r in names.load_roster(data_dir() / "名冊.csv") if r.get("canonical")}
-        if same_as in roster:
-            alias_added = {"本名": same_as, "寫法": add_roster_alias(same_as, [name, *p["其他寫法"]])}
+        # #332：補充檔把名冊上的人併成別人（甚至名冊外的真名）時，新寫法補進名冊上那一列的「其他寫法」，
+        # 別支影片也算同一個人；找不到這種列（名冊檔裡沒有人併到這位）才新增
+        file_rows = {r["中文名"] for r in names._roster_rows(data_dir() / "名冊.csv")}
+        final = epcodes.overlay_remap(roster_rows).get(same_as, same_as)
+        hosts = [r["原本canonical"] for r in roster_rows if r["canonical"] == final and r["原本canonical"] in file_rows]
+        if hosts:
+            host = same_as if same_as in hosts else hosts[0]
+            alias_added = {"本名": host, "寫法": add_roster_alias(host, [name, *p["其他寫法"]])}
         else:
             added = int(add_to_roster(name, p["其他寫法"]))
         rescan = True

@@ -1,4 +1,4 @@
-"""bookclub/epcodes.py（這一集的代號表）的測試：名冊沒有英文代號欄（09-29 宇軒決定拿掉）。
+"""bookclub/epcodes.py（這一集的代號表）的測試：名冊沒有英文代號欄（09-31 宇軒決定拿掉）。
 
 獨立可跑：.venv/bin/python tests/test_epcodes.py
 """
@@ -46,13 +46,13 @@ def test_no_roster_codes_then_auto_assign():
     opts = epcodes.code_options(w)
     assert "艾瑪" in opts and "傑克" in opts and not any(c in opts for c in ("Grace", "Emma"))
     g = epcodes.code_groups(w)
-    assert g["女"][:2] == ["安娜", "貝拉"] and "湯姆" in g["男"] and len(g["女"]) == 18 and len(g["男"]) == 11
+    assert g["女"][:2] == ["安娜", "貝拉"] and "湯姆" in g["男"] and len(g["女"]) == 31 and len(g["男"]) == 19
     assert set(codes.values()) <= set(g["女"]) | set(g["男"])
     assert epcodes.suggest_chinese("emma") == "艾瑪" and epcodes.suggest_chinese("Joan") is None
 
 
 def test_code_change_updates_written_texts():
-    # 09-29：② 改代號後，已經寫進校對稿、老師名字改稿裡的舊代號跟著換；共用的舊代號不自動換、改回還沒確認
+    # 09-31：② 改代號後，已經寫進校對稿、老師名字改稿裡的舊代號跟著換；共用的舊代號不自動換、改回還沒確認
     root = Path(tempfile.mkdtemp()) / "base"
     fake_workdir.make(root)
     w = root / "工作區"

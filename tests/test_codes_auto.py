@@ -70,6 +70,29 @@ def test_initial_auto_once_by_roster_gender_and_no_clash():
     assert {u["名字"]: (u["已決定"], u["自動配"]) for u in personnames.mentioned(w)}["小美"] == (True, False), "人改了就拿掉標示"
 
 
+def test_blank_from_analysis_is_told_once_without_reassigning():
+    # 12-04 #326：第 1 步分析時就配了（later），留白等進第 3 步通知一次
+    w = _new()
+    wd.write_json(personnames.people_path(w), {"人名": [
+        {"id": f"P00{i}", "名字": n, "其他寫法": [], "是誰": "學員", "說明": "", "名冊本名": n,
+         "句子": [], "次數": 1, "老師說": 1, "學員說": 0, "第一次": 30.0} for i, n in enumerate(("小美", "阿明"), 1)], "模型": "假的"})
+    real = epcodes.code_gender
+    epcodes.code_gender = lambda wk, n: (None, "沒依據") if n == "阿明" else real(wk, n)
+    try:
+        assert epcodes.auto_initial(w, later=True)["③"] == 1
+        epcodes.auto_initial(w, later=True)   # 重跑分析：不能把還沒通知的吃掉
+    finally:
+        epcodes.code_gender = real
+    assert review.page_data(w)["代號開始前已配"] is False
+    personnames.decide(w, "小美", "換成代號", "克洛伊")   # 人改過的
+    before = epcodes.episode_codes(w)
+    r = epcodes.auto_initial(w)
+    assert r["③"] == 0 and r["留白"] == ["阿明"] and r["留白原因"] == {"阿明": "沒依據"}, r
+    assert epcodes.episode_codes(w) == before and before["小美"] == "克洛伊" and not before.get("阿明"), "不重配、不蓋掉"
+    assert review.page_data(w)["代號開始前已配"] is True
+    assert "留白" not in epcodes.auto_initial(w), "第二次不再通知"
+
+
 def test_initial_waits_for_people_list():
     w = _new()
     (w / "校對" / "人名清單.json").unlink()
@@ -83,7 +106,7 @@ def test_pick_real_name_auto_assigns_by_voice():
     _pitch(w, {"學員1": {"hz": 210}, "學員2": {"hz": 118}})
     res = turns_mod.set_real_name(w, "學員2", "阿華")   # 名冊沒填性別 → 看聲音：118 Hz 男
     assert res["自動配代號"] == "傑克" and res["代號"] == "傑克"
-    assert epcodes.person_gender(w, "阿華") == ("男", "聲音推測（信心高）")
+    assert epcodes.code_gender(w, "阿華") == ("男", "聲音") and epcodes.person_gender(w, "阿華") == ("男", "聲音")
     assert epcodes.auto_unchanged(w) == {"阿華": "傑克"}
     # 人在右欄改 → 標記拿掉
     turns_mod.set_name_code(w, "阿華", "湯姆")
@@ -94,20 +117,23 @@ def test_pick_real_name_auto_assigns_by_voice():
     assert turns_mod.set_real_name(w, "學員1", "小美")["自動配代號"] == "貝拉"
 
 
-def test_uncertain_voice_uses_both_lists_and_release():
+def test_uncertain_voice_stays_blank_and_release():
     w = _new()
     _pitch(w, {"學員1": {"hz": 168}, "學員2": {"hz": 118}})
-    turns_mod.set_real_name(w, "學員1", "阿玉")
-    assert epcodes.person_gender(w, "阿玉") == (None, "聲音不確定")
-    assert epcodes.pick_code(w, None, {f"x{i}": c for i, c in enumerate(epcodes.CODE_POOL_F)}) == "傑克", \
-        "不確定的兩邊名單都可以"
+    assert turns_mod.set_real_name(w, "學員1", "阿玉")["自動配代號"] is None, "12-04 #326：性別沒依據＝留白，不硬配"
+    assert "阿玉" not in epcodes.episode_codes(w)
+    assert epcodes.code_gender(w, "阿玉") == (None, "沒依據")
+    assert epcodes.pick_code(w, None, {}) is None, "性別不明不從兩性混合名單硬挑"
     assert epcodes.pick_code(w, "男", {f"x{i}": c for i, c in enumerate(epcodes.CODE_POOL_M)}) is None, "男生名單用完回 None"
+    assert epcodes.pick_code(w, "女", {f"x{i}": c for i, c in enumerate(epcodes.CODE_POOL_F)}) is None, "女生名單用完也不拿男名遞補"
     # ② 改選別的本名：原本自動配、人沒改過的代號收回來
-    first = epcodes.episode_codes(w)["阿玉"]
-    turns_mod.set_real_name(w, "學員1", "阿華")
+    turns_mod.set_real_name(w, "學員2", "阿華")   # 118 Hz 男聲 → 自動配
+    first = epcodes.episode_codes(w)["阿華"]
+    assert first in epcodes.CODE_POOL_M
+    turns_mod.set_real_name(w, "學員2", "小美")   # 名冊女
     codes = epcodes.episode_codes(w)
-    assert "阿玉" not in codes and codes["阿華"] == first
-    assert epcodes.auto_unchanged(w) == {"阿華": first}
+    assert "阿華" not in codes and codes["小美"] in epcodes.CODE_POOL_F
+    assert epcodes.auto_unchanged(w) == {"小美": codes["小美"]}
 
 
 def test_auto_button_by_gender_and_marks():
@@ -128,7 +154,8 @@ def test_auto_never_touches_roster():
     w = _new()
     wd.write_json(personnames.people_path(w), {"人名": [
         {"id": "P001", "名字": "佳佳", "其他寫法": ["家家"], "是誰": "學員", "說明": "", "名冊本名": None,
-         "句子": [], "次數": 2, "老師說": 2, "學員說": 0, "第一次": 30.0}], "模型": "假的"})
+         "句子": [], "次數": 2, "老師說": 2, "學員說": 0, "第一次": 30.0, "性別": "女"}], "模型": "假的"})   # 12-04 #326：AI 推測性別才配得到
+    _pitch(w, {"學員2": {"hz": 118}})
     roster = (_DATA / "名冊.csv").read_bytes()
     cands = wd.read_json(wd.names_path(w))["candidates"]
     res = turns_mod.set_real_name(w, "學員1", "佳佳")      # 名冊上沒有
@@ -159,7 +186,7 @@ def test_code_table_labels_and_clash():
     f = {e["代號"]: e for e in tab["名單"]["女"]}
     assert f["貝拉"]["給了"] == ["小美"] and f["艾瑪"]["給了"] == []
     assert f["安娜"]["撞名"] == ["安娜"] and tab["撞名"]["安娜"] == ["安娜"]
-    assert len(tab["名單"]["女"]) == 18 and len(tab["名單"]["男"]) == 11
+    assert len(tab["名單"]["女"]) == 31 and len(tab["名單"]["男"]) == 19
     assert epcodes.student_labels(w) == {"學員1": "小美（貝拉）・學員1", "學員2": "小美（貝拉）・學員2"}
     # 名冊寫法、人名清單寫法都算撞名
     sp = epcodes.name_spellings(w)
@@ -213,7 +240,7 @@ def test_stale_pitch_after_merge_is_ignored():
     turns_mod.set_real_name(w, "學員2", "阿華")
     assert epcodes.person_gender(w, "阿華")[0] == "男"
     _pitch(w, {"學員2": {"hz": 118, "推測性別": "男", "信心": "高", "秒數": round(secs * 2, 1)}})
-    assert epcodes.person_gender(w, "阿華") == (None, "聲音不確定")
+    assert epcodes.code_gender(w, "阿華") == (None, "沒依據")
 
 
 def test_clash_includes_decisions_and_matched_text():
@@ -234,7 +261,7 @@ def test_clash_includes_decisions_and_matched_text():
 def test_web_strings():
     js = ((REPO_ROOT / "bookclub" / "web" / "review.js").read_text(encoding="utf-8") + (REPO_ROOT / "bookclub" / "web" / "cards.js").read_text(encoding="utf-8"))   # 10-15：卡片在 cards.js
     for want in ('id="rv-code-btn"', 'id="rv-codes"', "rvRenderCodeMap", "截圖或分享螢幕時，這裡會露出本名",
-                 "/api/codes/initial", ">自動配</span>", "rvCodeClashOk", "rvWhoHtml"):
+                 "/api/codes/initial", "rvAutoTag", "rvCodeClashOk", "rvWhoHtml"):
         assert want in js, want
     assert "還沒確認</span><button" not in js and "/api/codes/confirm" not in js and "自動配的，還沒確認" not in js
     fcjs = (REPO_ROOT / "bookclub" / "web" / "finalcheck.js").read_text(encoding="utf-8")

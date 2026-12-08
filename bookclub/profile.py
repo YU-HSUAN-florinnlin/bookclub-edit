@@ -1,10 +1,10 @@
 """第 0 步「初始化設定」：跨專案共用的設定，與給夥伴的「設定包」匯出／匯入（09-26 加）。
 
-共用設定都在 `~/讀書會剪輯資料/`（`config.data_dir()`）：名冊、敏感詞、名字排除清單、發音對照表四個 CSV，
+共用設定都在 `~/讀書會剪輯資料/`（`config.data_dir()`）：名冊、敏感詞、名字排除清單、發音對照表、名冊補充（#332，可有可無）五個 CSV，
 `settings.toml`，匿名聲線（`聲線/`）。**名冊只要一份、不分期**：同一支影片裡同一人同一代號就好，
 不同影片之間代號可以指不同人（09-26 宇軒）。
 
-設定包是一個 zip（四個 CSV＋`settings.toml`＋第 4 步會用到的匿名聲線＋說明）。匯入用**同一條合併規則**：每個 CSV 以第一欄當鑰匙，
+設定包是一個 zip（五個 CSV＋`settings.toml`＋第 4 步會用到的匿名聲線＋說明）。匯入用**同一條合併規則**：每個 CSV 以第一欄當鑰匙，
 新的加進去、已經有的不動；同一鑰匙內容不同，保留本機的並列出衝突。`settings.toml` 本機沒有才放進去，
 不一樣就列成衝突。10-03 第九批：範本的範例列匯出不帶、匯入略過（#34）；本機表頭沒有的欄位不匯入但列出來（#34）；
 名冊同一個寫法出現在兩列，匯入結果與第 0 步提醒列號（#96）。匿名聲線（10-03 加，#7）同一條規則：本機沒有才放，內容一樣略過，內容不同保留本機並列成衝突。AI 之後發現新的念偏詞、排除詞照舊寫進 `~/讀書會剪輯資料/` 的 CSV，夥伴匯入新的設定包就更新。
@@ -23,15 +23,15 @@ from pathlib import Path
 
 from bookclub.config import data_dir
 
-CSV_FILES = ("名冊.csv", "敏感詞.csv", "名字排除清單.csv", "發音對照表.csv")
+CSV_FILES = ("名冊.csv", "敏感詞.csv", "名字排除清單.csv", "發音對照表.csv", "名冊補充.csv")
 SETTINGS_FILE = "settings.toml"
 VOICE_DIR = "聲線"
 AUDIO_EXTS = (".wav", ".flac", ".mp3", ".m4a")
 EXAMPLE_DIR = Path(__file__).resolve().parent.parent / "profile.example"
-EXAMPLE_FILES = ("名冊.csv", "敏感詞.csv")   # 發音對照表的「愉快」是真的念偏詞，不算範例列
+EXAMPLE_FILES = ("名冊.csv", "敏感詞.csv", "名冊補充.csv")   # 發音對照表的「愉快」是真的念偏詞，不算範例列
 README = """讀書會剪輯工具｜設定包
 
-內容：名冊、敏感詞、名字排除清單、發音對照表（CSV）與 settings.toml；
+內容：名冊、敏感詞、名字排除清單、發音對照表、名冊補充（CSV，名冊補充可能沒有）與 settings.toml；
       第 4 步學員重念用的匿名聲線（聲線/ 資料夾，每個聲音一個 .wav 加同名逐字稿 .txt）。
 匯入：在工具左下角「工具設定」→「初始化設定」按「匯入設定包」，或在終端機跑
     .venv/bin/bookclub profile import <這個 zip>
@@ -40,6 +40,7 @@ README = """讀書會剪輯工具｜設定包
 範本裡示範用的範例列（範例學員、範例公司名稱這類）不會打包，也不會匯入。
 你電腦上的表頭沒有的欄位不會匯入，匯入結果會列出是哪個檔的哪幾欄。
 名冊含學員本名，這個檔案只傳給協作夥伴，不要公開。
+給還是 0.3.0b1 的人：只含名冊補充檔的設定包（沒有別的檔）會被拒（「這個 zip 不是設定包」，沒有改到任何東西），請先更新工具再匯入。
 """
 
 
@@ -115,6 +116,8 @@ def summary(root: Path | None = None) -> dict:
             info["筆數"] = len(rows)
             keys = example_keys(name)
             info["範例列"] = sum(1 for r in rows if _is_example(name, header, r, keys))   # #34
+            if name == OVERLAY_NAME:
+                info["套用結果"] = _overlay_numbers(root)   # #332：只有數字
             if name == "名冊.csv":
                 info["重複寫法列"] = roster_duplicate_rows(p)   # #96：只給列號
                 info["代號"] = sorted({r.get("英文代號", "") for r in rows if r.get("英文代號")})
@@ -252,12 +255,16 @@ def import_profile(zip_path: str | Path, root: Path | None = None) -> dict:
             local_header, local = _read_csv(p.read_bytes()) if p.exists() else ([], [])
             header = local_header or in_header
             r = merge_rows(local_header, local, incoming, label_col="英文代號" if name == "名冊.csv" else None)
+            if name == OVERLAY_NAME:   # #332：衝突清單不顯示名字，只標「有沒有指向」與性別
+                r["衝突"] = _overlay_conflicts(r["衝突"])
             if r["新增"]:
                 _append_rows(p, header, r["新增"], new_file=not p.exists())
             report[name] = {"新增": len(r["新增"]), "衝突": r["衝突"], "略過範例列": len(examples),
                             "沒有匯入的欄位": _dropped_columns(name, local_header, in_header, incoming)}
             if name == "名冊.csv":   # 10-03 第九批（#96）
                 report[name]["重複寫法列"] = roster_duplicate_rows(p)
+            if name == OVERLAY_NAME:   # #332：套用結果（只有數字）
+                report[name]["套用結果"] = _overlay_numbers(root)
         if SETTINGS_FILE in names:
             p = root / SETTINGS_FILE
             data = z.read(SETTINGS_FILE)
@@ -278,6 +285,45 @@ def import_profile(zip_path: str | Path, root: Path | None = None) -> dict:
         print(f"[設定包] {line}")
     print(f"[設定包] {voices['說明']}")
     return {"檔案": report, "新增": added, "衝突數": conflicts, "匿名聲線": voices, "提醒": notes}
+
+
+OVERLAY_NAME = "名冊補充.csv"
+
+
+def _overlay_numbers(root: Path) -> dict:
+    from bookclub import names
+
+    return names.overlay_report(root / "名冊.csv")
+
+
+def _overlay_conflicts(conflicts: list[dict]) -> list[dict]:
+    """名冊補充檔的衝突（鑰匙＝寫法＝人名）改成不含名字的標示：第幾筆、兩邊有沒有「同一人是…」、性別，
+    加一欄「差在」：兩邊都有指定但指到不同人時寫「同一人是：兩邊不同」（不印名字）。"""
+    def show(row: dict) -> dict:
+        return {"同一人是": "有指定" if (row.get("正確名字") or "") else "沒有", "性別": row.get("性別") or "（空白）"}
+
+    def diff(c: dict) -> list[str]:
+        a, b = c["本機"], c["匯入"]
+        out = []
+        if (a.get("正確名字") or "") != (b.get("正確名字") or ""):
+            out.append("同一人是：兩邊不同" if a.get("正確名字") and b.get("正確名字") else "同一人是：只有一邊有指定")
+        if (a.get("性別") or "") != (b.get("性別") or ""):
+            out.append("性別：兩邊不同")
+        return out
+
+    return [{"鑰匙": f"名冊補充第 {i} 筆衝突", "本機": show(c["本機"]), "匯入": show(c["匯入"]), "差在": diff(c)}
+            for i, c in enumerate(conflicts, start=1)]
+
+
+def overlay_text(rep: dict) -> str:
+    """補充檔套用結果的一句話（只有數字）：「補充檔：N 筆對照、補了 N 個性別、忽略 N 筆（原因：…）」。"""
+    why = "、".join(f"{k} {v} 筆" for k, v in (rep.get("忽略原因") or {}).items())
+    text = f"補充檔：{rep.get('對照數', 0)} 筆對照、補了 {rep.get('補上性別數', 0)} 個性別、忽略 {rep.get('忽略數', 0)} 筆" + (f"（{why}）" if why else "")
+    if rep.get("性別衝突數"):
+        text += f"；性別兩邊說法不同 {rep['性別衝突數']} 筆（以名冊為準、或當沒填）"
+    if rep.get("警告"):
+        text += f"；{rep['警告']}"
+    return text
 
 
 def _dropped_columns(name: str, local_header: list[str], in_header: list[str], incoming: list[dict]) -> dict | None:
@@ -309,6 +355,9 @@ def import_notes(report: dict) -> list[str]:
     dup = duplicate_rows_text((report.get("名冊.csv") or {}).get("重複寫法列") or [])
     if dup:
         notes.append(dup)
+    ov = (report.get(OVERLAY_NAME) or {}).get("套用結果")
+    if ov and ov.get("有補充檔"):
+        notes.append(overlay_text(ov))
     return notes
 
 
@@ -322,6 +371,7 @@ def _import_voices(z: zipfile.ZipFile, root: Path) -> dict:
     import re
 
     base = (root / VOICE_DIR).resolve()
+    usable_before = sum(len(v) for v in export_voices(root).values())   # 匯入前這台第 4 步用得到的聲線數
     counts = {"男": 0, "女": 0}
     added = skipped = 0
     conflicts: list[str] = []
@@ -348,6 +398,8 @@ def _import_voices(z: zipfile.ZipFile, root: Path) -> dict:
         else:
             conflicts.append(rel.as_posix())
     text = voice_count_text(counts)
+    if not any(counts.values()) and usable_before:
+        text = "匿名聲線：設定包裡沒有，這台電腦本來就有，維持原樣"   # #332：只匯入補充檔時，別讓人以為少了聲線
     if conflicts:
         text += f"；{len(conflicts)} 個檔跟這台電腦的內容不同，保留這台的：{'、'.join(conflicts)}"
     return {**counts, "新增": added, "略過": skipped, "衝突": conflicts, "說明": text}

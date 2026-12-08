@@ -184,9 +184,9 @@ def test_snapshot_used_instead_of_local_roster():
     assert handoff.has_snapshot(w2)
     assert handoff.setting_path(w2, "名冊.csv") == handoff.snapshot_dir(w2) / "名冊.csv"
     assert handoff.setting_path(w, "名冊.csv") == _DATA / "名冊.csv", "沒有快照的舊工作區照舊讀本機"
-    saved = {n: (_DATA / n).read_bytes() for n in handoff.SETTING_FILES}
+    saved = {n: (_DATA / n).read_bytes() for n in handoff.REQUIRED_SETTING_FILES}
     try:
-        for n in handoff.SETTING_FILES:   # 這台的名冊、敏感詞、發音對照表都沒有這一集的人和詞
+        for n in handoff.REQUIRED_SETTING_FILES:   # 這台的名冊、敏感詞、發音對照表都沒有這一集的人和詞
             (_DATA / n).write_text((_DATA / n).read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
         words = {r["寫法"] for r in epcodes.replace_table(w2)}
         assert {"小美", "阿明", "這本書"} <= words, "第 4 步最後一道保險讀快照"
@@ -946,6 +946,49 @@ def test_272_codes_record_does_not_carry_whole_roster():
         assert job.state == "失敗" and "檔案變了" in (job.error or ""), (job.state, job.error)
     finally:
         (_DATA / "名冊.csv").write_bytes(saved)
+
+
+def _with_overlay(text: str):
+    """暫時在老師資料夾放一份名冊補充檔（用完要清）。"""
+    (_DATA / "名冊補充.csv").write_text(text, encoding="utf-8")
+
+
+def test_format_version_2_only_when_package_has_overlay():
+    # 帶了名冊補充.csv 的包 → 格式版本 2（舊版看到比自己新的版本會拒收，不會默默忽略補充檔）；沒帶 → 1（舊版也收得了）
+    w, video = _teacher()
+    z1 = _pack(w, handoff.STAGE3)
+    m1 = handoff.read_manifest(z1)
+    assert m1["格式版本"] == 1 and "名冊補充" not in m1["設定快照"], m1["設定快照"]
+    assert "工作區/交接/設定快照/名冊補充.csv" not in zipfile.ZipFile(z1).namelist()
+    _with_overlay("寫法,正確名字,性別\n小美,陳真名,女\n")
+    try:
+        w_b, video_b = _teacher()
+        z2 = _pack(w_b, handoff.STAGE3)
+    finally:
+        (_DATA / "名冊補充.csv").unlink()
+    m2 = handoff.read_manifest(z2)
+    assert "工作區/交接/設定快照/名冊補充.csv" in zipfile.ZipFile(z2).namelist()
+    assert m2["格式版本"] == handoff.OVERLAY_FORMAT_VERSION == 2 and m2["設定快照"].get("名冊補充") == 1, m2["設定快照"]
+    # 新版兩種包都收；版本 1 的包跟舊版（只認到 1）一樣讀得進來
+    for z, vid in ((z1, video), (z2, video_b)):
+        job = _import(z, _download(vid))
+        assert job.state == "完成", (job.state, job.error, job.ask)
+    # 舊版的檢查是「格式版本 > 自己認得的 1 就拒收」：版本 2 的包會被擋，這裡用同樣的規則驗證它真的會被擋到
+    assert m2["格式版本"] > 1 and m1["格式版本"] <= 1
+    # 比這版還新的格式（3）這版也拒收，訊息要人先更新
+    bad = Path(tempfile.mkdtemp()) / "新.zip"
+    with zipfile.ZipFile(z2) as src, zipfile.ZipFile(bad, "w") as dst:
+        for it in src.infolist():
+            data = src.read(it.filename)
+            if it.filename == handoff.LIST_NAME:
+                data = json.dumps({**json.loads(data), "格式版本": 3}, ensure_ascii=False).encode("utf-8")
+            dst.writestr(it.filename, data)
+    try:
+        handoff.read_manifest(bad)
+    except handoff.HandoffError as e:
+        assert "更新" in str(e)
+    else:
+        raise AssertionError("格式版本 3 應該被拒收")
 
 
 if __name__ == "__main__":

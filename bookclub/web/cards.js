@@ -781,7 +781,7 @@ function rvBodyHtml(it, split) {
     return `<p class="rv-who"><span class="rv-lab">學員</span>${who}${it["手動標記"] ? "　（人工標記的段落）" : ""}</p>
       ${say}
       ${(it["換過的字"] || []).length && !it["已確認"] ? `<p class="rv-note">${(it["換過的字"]).some((c) => !c["換成"]) ? "自動換掉的地方" : "自動換成代號的地方"}：${rvMarkChanges(it["建議稿"], it["換過的字"])}</p>` : ""}
-      ${it["代號改過"] ? `<p class="rv-warnline">代號改過，請再看一次（原本的代號：${esc(it["代號改過"])}，別人也在用，沒有自動換）。</p>` : ""}
+      ${it["代號改過"] ? `<p class="rv-warnline">代號改過，請再看一次（原本的代號：${esc(it["代號改過"])}）。要念的字可能沒有自動換，或換了但沒辦法跟原本的句子核對，請看一下裡面的代號對不對。</p>` : ""}
       ${it["含本名"] ? `<p class="rv-warnline">文字裡還有名冊上的本名，要換成代號。</p>` : ""}
       ${it["聲紋多半是老師"] ? `<p class="rv-warnline">${esc(it["聲紋多半是老師"]["提醒"])}</p>` : ""}
       ${it["問老師"] ? `<p class="rv-note">已標「聽不清楚，問老師」${it["問老師備註"] ? "：" + esc(it["問老師備註"]) : ""}</p>` : ""}

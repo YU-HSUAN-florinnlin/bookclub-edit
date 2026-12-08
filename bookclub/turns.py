@@ -699,6 +699,14 @@ def page_data(workdir: str | Path) -> dict:
     # 09-29「學員是誰」改兩欄：左邊選本名（最後一個選項是老師），右邊每個本名在這支影片用哪個英文代號
     data["本名選項"] = sorted({r["canonical"] for r in roster if r.get("canonical")})
     data["名冊代號"] = {r["canonical"]: r["代號"] for r in roster if r.get("canonical") and r["代號"]}
+    # #332：舊集數存的本名被補充檔併走（疊加後它不再是本名）時，選項照樣放進去，畫面才對得回「已指定」；存檔內容不改
+    used = {p.get("本名") for p in data["學員"].values()} | set((data.get("本名代號") or {}))
+    for r in roster:
+        old = r.get("原本canonical")
+        if old and old in used and old not in data["本名選項"]:
+            data["本名選項"] = sorted([*data["本名選項"], old])
+            if r["代號"]:
+                data["名冊代號"].setdefault(old, r["代號"])
     from bookclub.config import load_settings
 
     data["老師名稱"] = load_settings().teacher.name
@@ -835,6 +843,9 @@ def merge_turn(workdir: str | Path, tid: str) -> dict:
         a["原文"] += b["原文"]
         a["校對稿"] += b["校對稿"]
         a["已確認"] = False
+        olds = {x for t in (a, b) for x in (t.get("代號改過") or "").split("、") if x}
+        if olds:   # #326：併段不能把「要再看」弄丟
+            a["代號改過"] = "、".join(sorted(olds))
         del ts[i]
         _recount_people(data)
         wd.write_json(turns_path(workdir), data)
@@ -1008,7 +1019,8 @@ UNKNOWN_REAL = "__unknown"   # 「學員是誰」左欄：不知道是誰（照�
 def set_real_name(workdir: str | Path, person: str, real: str | None) -> dict:
     """`POST /api/turns/realname`：學員 N 的本名（09-29 宇軒：「學員是誰」左欄）。
     選老師（`settings.toml` 的 `[teacher] name`，預設「老師」）＝這一位的段落全部改成老師，並補找老師提到的名字。
-    其他本名：記下本名，英文代號用這支影片右欄設過的；沒設過就用名冊上的代號。"""
+    其他本名：記下本名，英文代號用這支影片右欄設過的；沒設過就用名冊上的代號。
+    自動配代號因性別等原因留白時，回應多 `留白原因`（#326）。"""
     from bookclub import names
     from bookclub.config import data_dir, load_settings
 
@@ -1052,7 +1064,7 @@ def set_real_name(workdir: str | Path, person: str, real: str | None) -> dict:
     # 10-07 宇軒：選了學員 N 是誰之後當場自動配代號（依性別、不撞名，算決定好、標「自動配」，人可以改）
     if old and old != real:
         epcodes.release_auto(workdir, old)   # 原本那個本名自動配、人沒改過的代號收回來
-    auto = epcodes.auto_for_student(workdir, real) if real else None
+    why = epcodes.auto_for_student_why(workdir, real) if real else {}
     code = epcodes.episode_codes(workdir).get(real) if real else None
     # 1024-2 #276：選了本名（換了人）就背景補找老師點名這個名字的地方。名冊上沒有的（人名清單抓到的）名冊照舊不動
     # （10-07），補找時由 `personnames.episode_names` 帶進比對；名冊上有、但第 1 步之後才加進名冊的（審查必修 2）
@@ -1060,8 +1072,11 @@ def set_real_name(workdir: str | Path, person: str, real: str | None) -> dict:
     rescan = bool(real) and real != old
     if rescan:
         personnames.request_rescan(workdir)
-    return {"ok": True, "學員": person, "本名": real or None, "代號": code or p.get("代號"), "自動配代號": auto,
-            "補找中": rescan}
+    res = {"ok": True, "學員": person, "本名": real or None, "代號": code or p.get("代號"), "自動配代號": why.get("代號"),
+           "補找中": rescan}
+    if why.get("留白原因"):   # 12-04 #326：沒配到代號要讓畫面說得出原因
+        res["留白原因"] = why["留白原因"]
+    return res
 
 
 def set_name_code(workdir: str | Path, real: str, code: str | None, *, add_roster: bool = True) -> dict:

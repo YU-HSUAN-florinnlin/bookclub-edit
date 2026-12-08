@@ -278,6 +278,23 @@ def _code_table(workdir: Path) -> dict:
     return _safe(lambda: epcodes.code_table(workdir), {"對照": [], "代號給了": {}, "撞名": {}, "還沒選本名": [], "名單": {}})
 
 
+def code_gender_fields(workdir: Path, people: dict, ep_codes: dict[str, str]) -> dict:
+    """12-04 #326：第 3 步畫面用的三欄（`GET /api/review`）：
+    `自動配依據`{本名: 名冊｜聲音｜AI 推測}、`代號性別`{本名: 男｜女｜None}（名單發給誰的性別）、
+    `聲線性別不一致`{學員N: "代號是女名，聲線是男聲"}（② 該學員有本名、有代號、代號性別與聲線性別都知道且不同才有）。"""
+    from bookclub import epcodes
+
+    mismatch = {}
+    for n, p in people.items():
+        cg = epcodes.code_pool_gender(ep_codes.get(p.get("本名") or ""))
+        vg = (p.get("聲線") or {}).get("性別")
+        if cg and vg in ("男", "女") and cg != vg:
+            mismatch[n] = f"代號是{cg}名，聲線是{vg}聲"
+    return {"自動配依據": _safe(lambda: epcodes.auto_basis(workdir), {}),
+            "代號性別": {real: epcodes.code_pool_gender(c) for real, c in ep_codes.items() if c},
+            "聲線性別不一致": mismatch}
+
+
 def prep_pending(dec: dict, people: dict, suggestions: list[dict], mentioned: list[dict],
                  codes: dict[str, str], people_missing: bool = False) -> dict[str, list[str]]:
     """開始前 4 件事，每一件底下還沒處理的（純函式，09-30）：
@@ -1110,6 +1127,11 @@ def _names_items(workdir: Path, sents: list[dict]) -> list[dict]:
         if c.get("分開決定過"):   # 以前分開決定過、做法不一樣：沿用各自的決定，全部都通過才算這張卡通過
             items[-1]["分開決定過"] = c["分開決定過"]
             items[-1]["已確認"] = all(bool((raw_decisions.get(k) or {}).get("已確認")) for k in c.get("同一張卡候選", []))
+        # 12-04 #326：這張卡任何一筆標了「代號改過」（codefix）→ 整張卡帶出來、算還沒確認（帶頭那一筆確認過也一樣）
+        olds = {x for k in [cid, *(c.get("同一張卡候選") or []), *(c.get("同一處候選") or [])]
+                for x in ((raw_decisions.get(k) or {}).get("代號改過") or "").split("、") if x}
+        if olds:
+            items[-1].update({"代號改過": "、".join(sorted(olds)), "已確認": False})
     mark_name_covers(items, decisions)
     return items
 
@@ -1340,6 +1362,7 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
                           "學員說話者": who,
                           "做法": d.get("做法"), "排法": d.get("排法", OVERLAP_ARRANGE[0]),
                           "備註": d.get("備註", ""), "已確認": bool(d.get("已確認")), "救回": bool(d.get("救回")),
+                          **({"代號改過": d["代號改過"]} if d.get("代號改過") else {}),   # 12-04 #326
                           "人工新增": bool(o.get("人工新增")), **_align_info(o),
                           "建議": suggest_overlap(o, turns, who, voices, d.get("學員文字", defaults["學員文字"])),
                           "不用處理": skip_reason(o["start"], o["end"]),
@@ -1461,8 +1484,10 @@ def page_data(workdir: str | Path, video: str | Path | None = None) -> dict:
         "代號重複": _dup_codes(workdir, tdata),
         "這一集代號": ep_codes,   # 09-29：名冊拿掉代號欄，② ③ 顯示用這張
         "代號對照": _code_table(workdir),   # 10-07：頂端「代號對照」抽屜、選單標「已給某某」、撞名警告
+        **code_gender_fields(workdir, people, ep_codes),   # 12-04 #326：自動配依據、代號性別、聲線性別不一致
         "代號自動配未改過": _safe(lambda: epcodes.auto_unchanged(workdir), {}),
-        "代號開始前已配": bool(_safe(lambda: epcodes._load_auto(workdir).get("開始前③已配"), True)),
+        # 12-04 #326：第 1 步配的時候有留白、還沒通知過 → 回 false 一次，讓前端呼叫 /api/codes/initial 拿留白清單
+        "代號開始前已配": bool(_safe(lambda: (a := epcodes._load_auto(workdir)).get("開始前③已配") and not a.get("未通知留白"), True)),
         "還沒代號": epcodes.missing(workdir),
         "提到的名字": mentioned,
         "名冊重複寫法": _roster_dups(),   # 10-03 第八批（#12）：③ 上面提醒「名冊裡同一個寫法出現在兩列」
@@ -1718,6 +1743,7 @@ def pass_all(workdir: str | Path) -> dict:
                     if k.isdigit() and 1 <= int(k) <= len(cands):
                         dk["候選指紋"] = name_fingerprint(cands[int(k) - 1])
                     dk["更新時間"] = _now()
+                    dk.pop("代號改過", None)
                     name_ids.append(k)
             wd.write_json(name_decisions_path(workdir), decisions)
 
@@ -1740,6 +1766,7 @@ def pass_all(workdir: str | Path) -> dict:
                 d["做法"] = how
                 d["排法"] = "照原位置疊著" if how == "兩邊都重生成" else (it.get("排法") or (it.get("建議") or {}).get("排法") or OVERLAP_ARRANGE[0])
                 d["已確認"] = True
+                d.pop("代號改過", None)
                 d["更新時間"] = _now()
             _save_decisions(workdir, dec)
 
@@ -1893,6 +1920,12 @@ def save_name(workdir: str | Path, cid: str, fields: dict) -> dict:
             undo("已確認")
             raise ValueError(f"這一筆還不能確認：{stuck['原因']}。先在卡片上把「老師 AI 聲音要重念的句子」改好（名字寫成代號），"
                              "或在「改做法」選直接消音。不處理的話，成品會照原聲念出名字。")
+        with _lock:   # 12-04 #326：人看過、確認得成了，「代號改過」的提醒拿掉
+            decisions = wd.read_json(name_decisions_path(workdir), default={}) or {}
+            for k in synced:
+                decisions.get(k, {}).pop("代號改過", None)
+            wd.write_json(name_decisions_path(workdir), decisions)
+        d.pop("代號改過", None)
     added = removed = False
     for k in synced:   # 10-03 補修：同一張卡的每一筆各自把抓到的字加進／拿出排除清單
         dk = (wd.read_json(name_decisions_path(workdir), default={}) or {}).get(k) or {}
@@ -1978,6 +2011,12 @@ def save_overlap(workdir: str | Path, oid: str, fields: dict) -> dict:
                 dec["重疊"].setdefault(str(oid), {})["已確認"] = False
                 _save_decisions(workdir, dec)
             raise ValueError(f"這一處還不能確認：{why}")
+    if fields.get("已確認"):   # 12-04 #326：人確認得成了，「代號改過」的提醒拿掉
+        with _lock:
+            dec = load_decisions(workdir)
+            d = dec["重疊"].setdefault(str(oid), {})
+            if d.pop("代號改過", None):
+                _save_decisions(workdir, dec)
     return {"ok": True, "id": oid, "決定": d}
 
 

@@ -71,7 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     people_parser = run_sub.add_parser("people", help="找出這一集提到的所有人名（Claude 看整支逐字稿，名冊上沒有的也列出來）")
     people_parser.add_argument("workdir", help="工作區路徑（要先跑過 run analyze）")
-    people_parser.add_argument("--force", action="store_true", help="已經有結果也重跑")
+    people_parser.add_argument("--force", action="store_true", help="已經有結果也重跑（性別也重新判斷）")
+    people_parser.add_argument("--genders", action="store_true", help="只替人名清單裡還沒有性別的名字補上性別（舊工作區用）；加 --force 全部重判")
 
     cuts_parser = run_sub.add_parser("cuts", help="建議刪除段落（開頭空白、結尾道別、念聊天區留言、小組討論前後、技術問題）")
     cuts_parser.add_argument("workdir", help="工作區路徑（要先轉好文字）")
@@ -211,6 +212,11 @@ def build_parser() -> argparse.ArgumentParser:
                        help="對照，例如 --map Joan=潔西（可以給好幾次；舊名單裡有對應的不給也會照名單換）")
     cconv.add_argument("--dry-run", action="store_true", help="只列出會換幾處，不改檔")
 
+    cov = codes_sub.add_parser("overlay-check", help="名冊補充檔上線前預檢：舊工作區的代號疊加後會不會被合併（只印數字）")
+    cov.add_argument("paths", nargs="+", help="工作區，或裝著很多工作區的資料夾")
+    cov.add_argument("--補充檔", dest="overlay", help="名冊補充.csv 的路徑（沒給就找資料夾裡的那份）")
+    cov.add_argument("--輸出", dest="out", help="把「編號 → 資料夾名稱」對照寫到這個檔（沒給就不寫）")
+
     render_parser = sub.add_parser("render", help="組裝：把生成的聲音、消音放回原本的時間")
     render_sub = render_parser.add_subparsers(dest="render_command")
     render_audio_parser = render_sub.add_parser("audio", help="組出跟原片等長的新聲音軌＋處理前後試聽")
@@ -340,6 +346,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.run_command == "people":
             from bookclub import personnames
 
+            if args.genders:
+                r = personnames.fill_genders(args.workdir, force=args.force)
+                return 1 if r["失敗"] else 0
             personnames.find_people(args.workdir, force=args.force)
             return 0
         if args.run_command == "cuts":
@@ -551,7 +560,22 @@ def main(argv: list[str] | None = None) -> int:
                 if res.get("還剩"):
                     print(f"⚠️ 還有英文代號沒換到：{'、'.join(res['還剩'])}")
             return 0
-        print("用法：bookclub codes convert <工作區> [--map Joan=潔西 ...] [--dry-run]")
+        if args.codes_command == "overlay-check":
+            from bookclub import overlaycheck
+
+            r = overlaycheck.run(args.paths, args.overlay, args.out)
+            if not r["有補充檔"]:
+                print("找不到補充檔（或裡面沒有可用的對照），沒有東西要預檢。")
+                return 0
+            print(f"掃了 {r['掃了']} 個工作區，受影響 {r['受影響']} 個。")
+            if r.get("讀不懂"):
+                print(f"讀不懂 {r['讀不懂']} 個工作區（沒有算進去，請單獨檢查）。")
+            for k, n in r["各組數"].items():
+                print(f"  {k}：{n} 組")
+            if args.out and r["各組數"]:
+                print("編號對照已寫進輸出檔。")
+            return 0
+        print("用法：bookclub codes convert <工作區> [--map Joan=潔西 ...] [--dry-run]；bookclub codes overlay-check <資料夾…> [--補充檔 路徑] [--輸出 路徑]")
         return 2
 
     if args.command == "render":
