@@ -282,34 +282,89 @@ def test_profile_export_import_overlay():
     assert _canon(names.load_roster(b / "名冊.csv"))["王佳"] == "王甲"
     again = profile.import_profile(out["檔案"], root=b)   # 再匯一次：不動
     assert again["檔案"]["名冊補充.csv"]["新增"] == 0 and again["衝突數"] == 0
-    # 本機有一列不同 → 衝突，保留本機，報告不含名字
-    (b / "名冊補充.csv").write_text("寫法,正確名字,性別\n王佳,李乙,\n趙丙,,女\n", encoding="utf-8")
+    # #340：本機有一列不同、多一列 → 整份換成包裡的，原檔備份，報告只有數字
+    old = "寫法,正確名字,性別\n王佳,李乙,\n趙丙,,女\n李一,李乙,\n"
+    (b / "名冊補充.csv").write_text(old, encoding="utf-8")
+    p = profile.preview_import(out["檔案"], root=b)
+    assert p["需要確認"] and (p["新增"], p["修改"], p["移除"]) == (0, 1, 1), p
+    assert (b / "名冊補充.csv").read_text(encoding="utf-8") == old, "預覽不寫檔"
     c = profile.import_profile(out["檔案"], root=b)
-    assert len(c["檔案"]["名冊補充.csv"]["衝突"]) == 1 and c["衝突數"] == 1
-    assert not any(n in str(c) for n in ("王佳", "王甲", "趙丙", "李乙"))
-    assert _canon(names.load_roster(b / "名冊.csv"))["王佳"] == "李乙", "保留本機的"
+    v = c["檔案"]["名冊補充.csv"]
+    assert (v["新增"], v["修改"], v["移除"], v["衝突"]) == (0, 1, 1, []) and c["衝突數"] == 0
+    assert (b / v["備份"]).read_text(encoding="utf-8") == old
+    assert not any(n in str(c) + str(p) for n in ("王佳", "王甲", "趙丙", "李乙"))
+    assert _canon(names.load_roster(b / "名冊.csv"))["王佳"] == "王甲"
+    # 空的、欄位不對的補充檔不蓋掉本機
+    for bad in ("寫法,正確名字,性別\n", "寫法,性別\n王佳,女\n", "", "寫法,正確名字,性別\n範例同學,範例學員,女\n"):
+        z = b / "壞.zip"
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("名冊補充.csv", bad)
+        before = (b / "名冊補充.csv").read_bytes()
+        r = profile.import_profile(z, root=b)["檔案"]["名冊補充.csv"]
+        assert r["沒換原因"] and not r["有變動"] and (b / "名冊補充.csv").read_bytes() == before, bad
+        assert profile.preview_import(z, root=b)["需要確認"] is False
     # 本機沒有這個檔：用設定包的表頭新建
     e = _dir(roster=ROSTER)
     r = profile.import_profile(out["檔案"], root=e)
     assert (e / "名冊補充.csv").is_file()
     s = profile.summary(b)
     assert s["檔案"]["名冊補充.csv"]["筆數"] == 2 and "王佳" not in str(s)
-    assert s["檔案"]["名冊補充.csv"]["套用結果"]["對照數"] == 1 and s["檔案"]["名冊補充.csv"]["套用結果"]["補上性別數"] == 2   # 趙丙（補充檔）、王佳（跟著李乙）
+    assert s["檔案"]["名冊補充.csv"]["套用結果"]["對照數"] == 1
 
 
 def test_profile_import_reports_overlay_numbers_and_difference():
     a = _dir(overlay="寫法,正確名字,性別\n王佳,王甲,\n趙丙,,女\n不在名冊,王甲,男\n")
     z = profile.export_profile(a / "包.zip", root=a)["檔案"]
-    b = _dir(roster=ROSTER, overlay="寫法,正確名字,性別\n王佳,李乙,\n趙丙,,男\n")   # 王佳：兩邊指到不同人；趙丙：只有性別不同
+    b = _dir(roster=ROSTER, overlay="寫法,正確名字,性別\n王佳,李乙,\n趙丙,,男\n")
     r = profile.import_profile(z, root=b)
     c = r["檔案"]["名冊補充.csv"]
-    assert [x["差在"] for x in c["衝突"]] == [["同一人是：兩邊不同"], ["性別：兩邊不同"]]
+    assert (c["新增"], c["修改"], c["移除"]) == (1, 2, 0)
     num = c["套用結果"]
-    assert num["對照數"] == 1 and num["補上性別數"] == 2 and num["忽略數"] == 1   # 匯進來的「不在名冊」那列算一筆忽略
-    assert any(n.startswith("補充檔：1 筆對照、補了 2 個性別、忽略 1 筆（寫法不在名冊 1 筆）") for n in r["提醒"])
+    assert num["對照數"] == 1 and num["忽略數"] == 1   # 「不在名冊」那列算一筆忽略
+    assert any(n.startswith("補充檔：1 筆對照") for n in r["提醒"])
     assert not any(n in str(r) for n in ("王佳", "王甲", "李乙", "趙丙"))
-    c2 = profile.import_profile(z, root=_dir(roster=ROSTER, overlay="寫法,正確名字,性別\n李一,李乙,\n"))["檔案"]["名冊補充.csv"]
-    assert c2["新增"] == 3 and c2["套用結果"]["忽略原因"] == {"寫法不在名冊": 1}, "本機名冊沒有的寫法：只算一筆忽略，不印名字"
+
+
+def test_profile_overlay_replace_edge_cases_340():
+    pack = "寫法,正確名字,性別\n王佳,王甲,\n"
+
+    def zp(files):
+        z = _dir(overlay=None) / "包.zip"
+        with zipfile.ZipFile(z, "w") as f:
+            for n, body in files.items():
+                f.writestr(n, body)
+        return z
+
+    z = zp({"名冊補充.csv": pack, "說明.txt": "x"})
+    # 本機表頭有空白、少一欄：照套用時的讀法算，移除筆數不能寫 0
+    b = _dir(overlay="寫法, 正確名字\n趙丙,王甲\n李一,李乙\n")
+    p = profile.preview_import(z, root=b)
+    assert (p["移除"], p["原檔讀不懂"], p["需要確認"], p["還有其他內容"]) == (2, False, True, False), p
+    # 讀不懂的原檔要講；自己加的欄位要講
+    b = _dir(overlay="亂,七\n八,糟\n")
+    assert profile.preview_import(z, root=b)["原檔讀不懂"]
+    b = _dir(overlay="寫法,正確名字,性別,備註\n王佳,李乙,,記一下\n")
+    assert profile.preview_import(z, root=b)["不見的欄數"] == 1
+    # 空檔：直接放，不跳確認、不留備份
+    b = _dir(overlay="")
+    assert not profile.preview_import(z, root=b)["需要確認"]
+    assert profile.import_profile(z, root=b)["檔案"]["名冊補充.csv"]["備份"] is None
+    assert not list(b.glob("*.寫入中")) and not list(b.glob(".*寫入中"))
+    # 包裡別的檔壞掉：什麼都不寫
+    bad = zp({"名冊補充.csv": pack, "敏感詞.csv": "原詞,替代詞\n甲公司,某公司\n", "settings.toml": "[壞"})
+    b = _dir(overlay="寫法,正確名字,性別\n趙丙,,女\n")
+    before = {f.name: f.read_bytes() for f in b.iterdir() if f.is_file()}
+    for fn in (profile.preview_import, profile.import_profile):
+        try:
+            fn(bad, root=b)
+        except ValueError as e:
+            assert "什麼都沒有改" in str(e)
+        else:
+            raise AssertionError("壞的 settings.toml 要擋下")
+    assert {f.name: f.read_bytes() for f in b.iterdir() if f.is_file()} == before
+    # 包裡的名冊補充是亂碼：不換、不丟英文錯誤
+    r = profile.import_profile(zp({"名冊補充.csv": b"\xff\xfe\x81"}), root=b)["檔案"]["名冊補充.csv"]
+    assert "讀不懂" in r["沒換原因"] and not r["有變動"]
 
 
 def test_profile_old_package_without_overlay():

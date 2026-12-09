@@ -366,7 +366,7 @@ document.getElementById("navToggle").addEventListener("click", () => {
 // ---------------------------------------------------------------------------
 
 const TOOL_MENU = [
-  { route: "step0", label: "初始化設定", hint: "名冊、敏感詞、發音對照表、匿名聲線；設定包匯出匯入" },
+  { route: "step0", label: "初始化設定", hint: "匯入設定包；名冊、敏感詞、發音對照表、匿名聲線" },
   // #290：只在 Windows（WSL）出現；按了把「縮小虛擬硬碟」複製到桌面「讀書會剪輯工具」資料夾
   { action: "shrinkDesktop", label: "把『縮小虛擬硬碟』放到桌面", hint: "要把 Ubuntu 清出的空間還給 C 槽時用", wslOnly: true },
 ];
@@ -1288,66 +1288,144 @@ function startExecPoll() {
 // 第 0 步：初始化設定（跨專案共用；名冊只顯示代號與筆數，不顯示本名）
 // ---------------------------------------------------------------------------
 
+// #340：匯入結果的文字（純函式，只有數字）。回傳 {title, message, more}，給 uiAlert
+function profImportResult(r) {
+  const files = r["檔案"] || {};
+  const ov = files["名冊補充.csv"];
+  const lines = [];
+  let next = false;
+  if (ov && ov["沒換原因"]) lines.push(`${ov["沒換原因"]}。請跟給你這包的人確認。`);
+  else if (ov) {
+    const a = ov["套用結果"] || {};
+    if (!ov["有變動"]) lines.push("名冊補充：跟這台原本的一樣，沒有變動。");
+    else {
+      lines.push(`名冊補充：${a["對照數"] || 0} 筆對成同一人，補上 ${a["補上性別數"] || 0} 個性別。`);
+      next = true;
+    }
+    if (a["忽略數"]) lines.push(`有 ${a["忽略數"]} 筆沒有套用。`);
+    if (a["性別衝突數"]) lines.push(`有 ${a["性別衝突數"]} 位性別填得不一致，先當沒填。`);
+    if (a["警告"]) lines.push(a["警告"]);
+  }
+  const others = Object.entries(files).filter(([name]) => name !== "名冊補充.csv");
+  const added = others.reduce((n, [name, v]) => n + (name === "settings.toml" ? 0 : v["新增"]), 0);
+  const voices = r["匿名聲線"] || {};
+  const conflicts = others.reduce((n, [, v]) => n + v["衝突"].length, 0) + (voices["衝突"] || []).length;
+  if (added) lines.push(`其他清單新增 ${added} 筆。`);
+  if (voices["新增"]) lines.push("替代聲音已經放進這台。");
+  if (conflicts) lines.push(`有 ${conflicts} 筆跟這台原本的不一樣，保留這台的。`);
+  if (others.some(([, v]) => v["沒有匯入的欄位"])) lines.push("有些欄位沒有匯入，看下面的「詳細」。");
+  if (String(voices["說明"] || "").includes("請跟給你設定包的人")) lines.push("這台還沒有替代聲音（第 4 步學員重念需要），請跟給你這包的人要含聲音的設定包。");
+  if (!lines.length) lines.push("這包的內容這台都有了，沒有變動。");
+  if (next) lines.push("下一步：以前做過的集數，到第 3 步「開始前 4 件事」的第 ③ 件，按「依性別重新檢查英文名」。");
+  const more = others.map(([name, v]) => `• ${name.replace(".csv", "")}：新增 ${v["新增"]} 筆${v["衝突"].length
+    ? `，不一樣 ${v["衝突"].length} 筆（${v["衝突"].map((c) => c["鑰匙"]).join("、")}）` : ""}`)
+    .concat((r["提醒"] || []).filter((n) => !n.startsWith("補充檔：")).map((n) => `• ${n}`))
+    .concat(voices["說明"] ? [`• ${voices["說明"]}`] : []);
+  return {
+    title: ov && ov["沒換原因"] ? "名冊補充沒有換" : "匯入完成",
+    message: lines.join("\n"),
+    more: { summary: "詳細", message: more.join("\n") },
+    ok: "好",
+  };
+}
+
+async function profPost(path, file) {
+  let res;
+  try {
+    res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/zip" }, body: file });
+  } catch (e) {
+    throw new Error("連不上工具（可能被關掉了）。重新打開工具後再匯入一次。");
+  }
+  const r = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(r.error || "匯入失敗");
+  return r;
+}
+
 async function renderProfile() {
   contentEl.innerHTML = "<p>載入中…</p>";
   const d = await apiGet("/api/profile");
   const desc = {
-    "名冊.csv": "學員本名、其他寫法（認得出誰是誰）。只要一份、不分期；代號每一集在第 3 步自己選",
-    "敏感詞.csv": "公司名、地名等要換掉的詞，與替代詞",
-    "名字排除清單.csv": "確認不是名字的詞（地名、疊字誤抓），之後自動不列入候選",
-    "發音對照表.csv": "老師 AI 聲音念偏的詞，換成接近台灣口音的寫法",
-    "名冊補充.csv": "哪些寫法其實是同一個人、每個人的性別；疊加在名冊上，名冊原本的檔不動",
+    "名冊.csv": "學員本名與其他寫法。代號每一集在第 3 步自己選",
+    "名冊補充.csv": "哪些寫法是同一人、每個人的性別",
+    "敏感詞.csv": "公司名、地名等要換掉的詞",
+    "名字排除清單.csv": "確認不是名字的詞",
+    "發音對照表.csv": "老師 AI 聲音念偏的詞",
   };
   // #332：補充檔套用結果（只有數字）
   const applied = (a) => !a ? "" : `<div class="muted">套用結果：${a["對照數"]} 筆對成同一人、補上 ${a["補上性別數"]} 個性別${
     a["忽略數"] ? `；有 ${a["忽略數"]} 筆沒套用（${Object.entries(a["忽略原因"] || {}).map(([k, v]) => `${k} ${v} 筆`).join("、")}）` : ""}${
     a["性別衝突數"] ? `；${a["性別衝突數"]} 位性別填得不一致，先當沒填` : ""}</div>`;
-  const rows = Object.entries(d["檔案"]).map(([name, f]) => `<tr>
+  const order = Object.keys(desc);
+  const entries = order.filter((n) => d["檔案"][n]).map((n) => [n, d["檔案"][n]])
+    .concat(Object.entries(d["檔案"]).filter(([n]) => !order.includes(n)));
+  const rows = entries.map(([name, f]) => `<tr>
       <td><b>${esc(name.replace(".csv", ""))}</b><div class="muted">${esc(desc[name] || "")}</div>${applied(f["套用結果"])}
         ${name === "名冊.csv" && (f["代號"] || []).length ? `<div class="muted">代號：${esc(f["代號"].join("、"))}${f["沒有代號的筆數"] ? `（另有 ${f["沒有代號的筆數"]} 筆還沒有代號）` : ""}</div>` : ""}
-        ${f["範例列"] ? `<div class="muted">裡面還有範本的範例列 ${f["範例列"]} 筆（範例學員、範例公司名稱這類示範資料），用不到可以從檔案刪掉；匯出設定包不會帶</div>` : ""}
+        ${f["範例列"] ? `<div class="muted">含 ${f["範例列"]} 筆示範用的假資料，可以從檔案刪掉</div>` : ""}
         ${(f["重複寫法列"] || []).length ? `<div class="rv-warnline">同一個寫法出現在兩列以上：${esc(f["重複寫法列"].map((g) => `第 ${g.join("、")} 列`).join("；"))}（標題列算第 1 列）。同一處名字會同時比中這幾列的人；是同一人的話到名冊把重複的那一列刪掉或合併，不是同一人就留著，第 3 步卡片上再選是哪一位。</div>` : ""}</td>
-      <td>${f["有檔案"] ? `${f["筆數"]} 筆` : "還沒有檔案"}</td>
-      <td>${esc(f["最後修改"] || "—")}</td></tr>`).join("");
+      <td>${f["有檔案"] ? `${f["筆數"]} 筆` : "還沒有檔案"}</td></tr>`).join("");
   const st = d["settings.toml"];
+  const dup = entries.some(([, f]) => (f["重複寫法列"] || []).length);
+  const count = (n) => ((d["檔案"][n] || {})["筆數"] || 0);
+  const voice = d["匿名聲線"]["狀態"] === "還沒做" ? "還沒有聲音檔" : d["匿名聲線"]["狀態"];
   contentEl.innerHTML = `
     <h1>初始化設定</h1>
-    <p class="muted">這些設定所有影片共用，放在 <code>${esc(d["資料夾"])}</code>。AI 之後發現新的念偏詞、排除詞會照舊寫進這裡；要給協作夥伴，用下面的設定包。</p>
-    <div class="card"><table class="kv prof">
-      <thead><tr><th style="text-align:left">項目</th><th style="text-align:left">筆數</th><th style="text-align:left">最後修改</th></tr></thead>
-      <tbody>${rows}
-        <tr><td><b>替代聲音</b><div class="muted">學員重念用的 AI 聲音素材（可商用的開放授權）</div></td><td>${esc(d["匿名聲線"]["狀態"])}</td><td>—</td></tr>
-      </tbody></table>
-      <details class="adv"><summary>進階設定</summary>
-        <p class="muted">程式本身的設定（網頁開在哪個位址、用哪個 AI 模型、各種判斷的標準），平常不用改。
-          ${st["有檔案"] ? `有自己的設定檔（最後修改 ${esc(st["最後修改"] || "—")}）` : "沒有自己的設定檔，用內建的預設值"}；要改請找 Claude。</p>
-      </details></div>
-    <h2>設定包（給協作夥伴）</h2>
     <div class="card">
-      <p>匯出：名冊、名冊補充、敏感詞、名字排除清單、發音對照表、進階設定，與第 4 步學員重念用的替代聲音，打包成一個 zip。名冊含學員本名，只傳給協作夥伴。</p>
-      <p><a href="/api/profile/export.zip"><button>匯出設定包</button></a></p>
-      <p style="margin-top:18px">匯入：每個清單以第一欄當鑰匙，新的加進去、已經有的不動；同一鑰匙內容不同，保留這台電腦的並列出衝突。這台電腦表頭沒有的欄位不會匯入，匯入結果會列出來；範本的範例列不匯入。</p>
-      <p><input type="file" id="profFile" accept=".zip"> <button id="profImport" class="secondary">匯入設定包</button></p>
-      <div id="profMsg"></div>
-    </div>`;
-  document.getElementById("profImport").addEventListener("click", async () => {
+      <h2 class="prof-h">匯入設定包</h2>
+      <p>收到設定包或名冊補充包（zip 檔）時，在這裡匯入。</p>
+      <p class="prof-pick"><label for="profFile">選擇設定包檔案</label> <input type="file" id="profFile" accept=".zip"> <button id="profImport">匯入</button></p>
+      <div id="profMsg" role="alert"></div>
+    </div>
+    <details class="card prof-fold"${dup ? " open" : ""}>
+      <summary><b>目前的設定</b><span class="muted">名冊 ${count("名冊.csv")} 筆、名冊補充 ${count("名冊補充.csv")} 筆、敏感詞 ${count("敏感詞.csv")} 筆${dup ? "（有要留意的地方）" : ""}</span></summary>
+      <table class="kv prof">
+        <thead><tr><th scope="col" style="text-align:left">項目</th><th scope="col" style="text-align:left">筆數</th></tr></thead>
+        <tbody>${rows}
+          <tr><td><b>替代聲音</b><div class="muted">學員重念用的 AI 聲音</div></td><td>${esc(voice)}</td></tr>
+        </tbody></table>
+      <details class="adv"><summary>詳細（資料夾位置、進階設定）</summary>
+        <p class="muted">這些設定所有影片共用，放在 <code>${esc(d["資料夾"])}</code>。AI 之後發現新的念偏詞、排除詞會照舊寫進這裡。</p>
+        <p class="muted">進階設定（用哪個 AI 模型、各種判斷的標準等）平常不用改。${st["有檔案"] ? `有自己的設定檔（最後修改 ${esc(st["最後修改"] || "—")}）` : "沒有自己的設定檔，用內建的預設值"}；要改請找 Claude。</p>
+      </details>
+    </details>
+    <details class="card prof-fold">
+      <summary><b>給協作夥伴</b><span class="muted">把這台電腦的設定匯出成一個檔案</span></summary>
+      <p>包含名冊、名冊補充、敏感詞、名字排除清單、發音對照表、進階設定與替代聲音。名冊含學員本名，只傳給協作夥伴。</p>
+      <p><button id="profExport" class="secondary">匯出設定包</button></p>
+    </details>`;
+  document.getElementById("profExport").addEventListener("click", () => { window.location.href = "/api/profile/export.zip"; });
+  const btn = document.getElementById("profImport");
+  btn.addEventListener("click", async () => {
     const f = document.getElementById("profFile").files[0];
-    const msg = document.getElementById("profMsg");
-    if (!f) { msg.innerHTML = `<p class="muted">先選設定包 zip。</p>`; return; }
+    let msg = document.getElementById("profMsg");
+    if (!f) { msg.innerHTML = `<p class="muted">先選設定包 zip 檔。</p>`; return; }
+    btn.disabled = true;
     msg.textContent = "匯入中…";
     try {
-      const res = await fetch("/api/profile/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f });
-      const r = await res.json();
-      if (!res.ok) throw new Error(r.error || "匯入失敗");
-      const lines = Object.entries(r["檔案"]).map(([name, v]) => `<li>${esc(name)}：新增 ${v["新增"]} 筆${v["衝突"].length
-        ? `，衝突 ${v["衝突"].length} 筆（保留這台電腦的）：${esc(v["衝突"].map((c) => c["鑰匙"]).join("、"))}` : ""}</li>`).join("");
-      const voice = r["匿名聲線"] ? `<li>${esc(r["匿名聲線"]["說明"])}</li>` : "";   // 10-03（#7）
-      const notes = (r["提醒"] || []).map((n) => `<li>${esc(n)}</li>`).join("");   // 10-03 第九批（#34、#96）：沒匯入的欄位、範例列、名冊重複寫法
-      msg.innerHTML = `<p><span class="badge done">匯入完成</span> 新增 ${r["新增"]} 筆、衝突 ${r["衝突數"]} 筆</p><ul>${lines}${notes}${voice}</ul>`;
-      const keep = msg.innerHTML;
-      await renderProfile();
-      document.getElementById("profMsg").innerHTML = keep;
-    } catch (e) { msg.innerHTML = `<span class="badge error">失敗</span> ${esc(e.message)}`; }
+      const p = await profPost("/api/profile/import/preview", f);
+      if (currentRouteId() !== "step0") return;   // 預覽途中換頁：不匯入、不打擾
+      if (p["需要確認"]) {
+        const ok = await uiConfirm({
+          title: "要用這份名冊補充換掉現在的嗎？",
+          message: [
+            p["原檔讀不懂"] ? "這台原本的檔讀不懂，會整份換掉。現在的版本會先備份。"
+              : `新增 ${p["新增"]} 筆、修改 ${p["修改"]} 筆、移除 ${p["移除"]} 筆。現在的版本會先備份。`,
+            p["不見的欄數"] ? `這台自己加的 ${p["不見的欄數"]} 欄換完會不見（備份裡還在）。` : "",
+            p["還有其他內容"] ? "包裡其他清單照常只加入新的資料。" : "",
+          ].filter(Boolean).join("\n"),
+          ok: "換成這份", cancel: "取消",
+        });
+        if (!ok) { msg.innerHTML = `<p class="muted">已取消，沒有改到任何東西。</p>`; btn.disabled = false; return; }
+      }
+      const r = await profPost("/api/profile/import", f);
+      // 重畫失敗或已經換頁，都照樣報結果；換頁了就不蓋掉那一頁
+      if (currentRouteId() === "step0") await renderProfile().catch(() => {});
+      await uiAlert(profImportResult(r));
+    } catch (e) {
+      msg = document.getElementById("profMsg");
+      if (msg) msg.innerHTML = `<span class="badge error">失敗</span> ${esc(e.message)}`;
+      btn.disabled = false;
+    }
   });
 }
 
