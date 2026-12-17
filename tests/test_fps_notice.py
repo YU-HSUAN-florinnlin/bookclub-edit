@@ -35,13 +35,25 @@ def main() -> None:
         assert n2997 and "29.97" in n2997, n2997
         # 可變幀率：每隔幾格丟掉一格，平均約 20 格、r_frame_rate 仍標 25
         nv = server.fps_notice(make(d / "v.mp4", "25", "select='mod(n,5)'"))
-        assert nv and "不固定" in nv, nv
+        assert nv and "不固定" in nv and "平均約 20" in nv, nv   # 可變時顯示平均格數，不是 r_frame_rate
+        assert "只重做有動到的片段" in n30 and "不固定" not in n30, n30   # 文字要提醒別選 smart
         # 讀不到：不存在的檔、不是影片、None 都回 None、不報錯
         assert server.fps_notice(d / "沒有這個檔.mp4") is None
         junk = d / "junk.mp4"
         junk.write_bytes(b"not a video")
         assert server.fps_notice(junk) is None
         assert server.fps_notice(None) is None
+        # 讀失敗也要快取：ffprobe 卡住或壞掉時，同一支檔不重複再讀（對抗審查建議 1）
+        key = next(k for k in server._FPS_CACHE if k[0] == str(junk))
+        assert server._FPS_CACHE[key] == (0.0, 0.0), server._FPS_CACHE[key]
+        calls = []
+        real = subprocess.run
+        subprocess.run = lambda *a, **k: (calls.append(1), real(*a, **k))[1]
+        try:
+            server.fps_notice(junk)
+        finally:
+            subprocess.run = real
+        assert not calls, "壞檔第二次不該再呼叫 ffprobe"
     print("fps_notice 全過")
 
 

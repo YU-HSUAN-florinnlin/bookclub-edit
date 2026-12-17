@@ -731,7 +731,7 @@ _FPS_CACHE: dict = {}
 
 def _frac(s: str) -> float:
     n, _, d = s.partition("/")
-    return float(n) / float(d or 1)
+    return float(n) / float(d or 1) if float(d or 1) else 0.0   # 0/0（沒有平均格率）當讀不到
 
 
 def fps_notice(video: Path | str | None) -> str | None:
@@ -744,22 +744,24 @@ def fps_notice(video: Path | str | None) -> str | None:
         st = p.stat()
         key = (str(p), st.st_size, st.st_mtime_ns)
         if key not in _FPS_CACHE:
-            out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                  "stream=r_frame_rate,avg_frame_rate", "-of", "csv=p=0", str(p)],
-                                 capture_output=True, text=True, timeout=15).stdout.strip()
-            r, avg = (_frac(x) for x in out.splitlines()[0].split(",")[:2])
-            _FPS_CACHE[key] = (r, avg)
+            try:
+                out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                      "stream=r_frame_rate,avg_frame_rate", "-of", "csv=p=0", str(p)],
+                                     capture_output=True, text=True, timeout=15).stdout.strip()
+                _FPS_CACHE[key] = tuple(_frac(x) for x in out.splitlines()[0].split(",")[:2])
+            except Exception:  # noqa: BLE001 — 讀失敗也記下來，不然 ffprobe 卡住時每次輪詢都再等 15 秒
+                _FPS_CACHE[key] = (0.0, 0.0)
         r, avg = _FPS_CACHE[key]
         if r <= 0:
             return None
         variable = avg > 0 and abs(r - avg) / r > 0.01
         shown = avg if variable else r
-        if not variable and abs(r - render.FPS) <= 0.01:
+        if not variable and abs(r - render.FPS) <= 0.01 + 1e-6:
             return None
         n = f"{shown:.2f}".rstrip("0").rstrip(".")
-        head = f"這支影片每秒格數不固定（約 {n} 格）" if variable else f"這支影片每秒 {n} 格"
-        return (f"{head}（本工具的成品固定每秒 {render.FPS} 格）。組裝時會自動轉成 {render.FPS} 格，畫面與聲音不受影響，不用處理；"
-                f"若這是修復或轉檔過的檔案，建議確認原始錄影檔是不是 {render.FPS} 格。")
+        head = f"這支影片每秒格數不固定，平均約 {n} 格" if variable else f"這支影片每秒 {n} 格"
+        return (f"{head}（Zoom 原始錄影通常是每秒 {render.FPS} 格）。用預設的「標準輸出」組裝會自動轉成 {render.FPS} 格，不用另外處理；"
+                f"第 4 步進階設定先不要選「只重做有動到的片段」。如果這是從雲端空間下載或轉檔過的版本，手上有 Zoom 原始錄影檔的話，建議改用原始檔。")
     except Exception:  # noqa: BLE001 — 讀不到不提醒、不影響原流程
         return None
 
