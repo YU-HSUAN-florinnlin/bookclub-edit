@@ -719,11 +719,49 @@ def build_state(workdir: Path, video: Path | None = None) -> dict:
         "總耗時_s": elapsed.get("總耗時"),
         "有分析結果檔": bool(analysis),
         # 10-02 第七批（A3＋B3）：Claude 那幾步沒跑成功要看得到；開始分析前先看找不找得到 claude
-        "要注意": analysis.get("要注意") or [],
+        "要注意": (analysis.get("要注意") or []) + [m for m in [fps_notice(video_path)] if m],   # #55：原片不是 25 格就提醒（現讀，舊工作區也有）
         "Claude沒跑成功": analysis.get("Claude沒跑成功") or [],
         "找得到claude": bool(find_claude()),
         "開發者": _developer(),   # 10-15 第5步2.0 第3段（31 號設計 §5.3）：開發者設定（settings.toml `developer = true`）
     }
+
+
+_FPS_CACHE: dict = {}
+
+
+def _frac(s: str) -> float:
+    n, _, d = s.partition("/")
+    return float(n) / float(d or 1)
+
+
+def fps_notice(video: Path | str | None) -> str | None:
+    """原片每秒格數不是 25（容許 24.99～25.01），或可變幀率（r 與 avg 差超過 1%）時回一句提醒，否則 None。
+    讀不到（沒有檔、ffprobe 失敗、格式怪）一律回 None，不擋、不報錯（#55）。同一支檔（路徑＋大小＋修改時間）只讀一次。"""
+    from bookclub import render
+
+    try:
+        p = Path(video)
+        st = p.stat()
+        key = (str(p), st.st_size, st.st_mtime_ns)
+        if key not in _FPS_CACHE:
+            out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                  "stream=r_frame_rate,avg_frame_rate", "-of", "csv=p=0", str(p)],
+                                 capture_output=True, text=True, timeout=15).stdout.strip()
+            r, avg = (_frac(x) for x in out.splitlines()[0].split(",")[:2])
+            _FPS_CACHE[key] = (r, avg)
+        r, avg = _FPS_CACHE[key]
+        if r <= 0:
+            return None
+        variable = avg > 0 and abs(r - avg) / r > 0.01
+        shown = avg if variable else r
+        if not variable and abs(r - render.FPS) <= 0.01:
+            return None
+        n = f"{shown:.2f}".rstrip("0").rstrip(".")
+        head = f"這支影片每秒格數不固定（約 {n} 格）" if variable else f"這支影片每秒 {n} 格"
+        return (f"{head}（本工具的成品固定每秒 {render.FPS} 格）。組裝時會自動轉成 {render.FPS} 格，畫面與聲音不受影響，不用處理；"
+                f"若這是修復或轉檔過的檔案，建議確認原始錄影檔是不是 {render.FPS} 格。")
+    except Exception:  # noqa: BLE001 — 讀不到不提醒、不影響原流程
+        return None
 
 
 def _developer() -> bool:
