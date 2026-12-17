@@ -595,16 +595,42 @@ def _blur_chain(inp: str, out: str, blur: list[float] | None, offset: float) -> 
             f"[{out}b][{out}c]overlay=W/2:0:enable='between(t,{s:.3f},{e:.3f})'[{out}]")
 
 
+def piece_frames(plist: list[dict]) -> list[tuple[int, int, int]]:
+    """每個片段在「25 格/秒」格線上的 (原片起始格, 原片格數, 停格格數)。
+
+    成品每一格的位置用累計時間四捨五入決定：總格數一定等於 round(預期秒數 × 25)，
+    不會因為每個片段各自取整而累積誤差（原片不是 25 格、或是可變幀率時，過去每個剪點差 1 格、
+    剪點多了累積成好幾格，#346）。原片格數加停格格數為 0 的片段（長度不到 1 格）表示整段消失，呼叫端略過。
+    """
+    out, acc, prev = [], 0.0, 0
+    for p in plist:
+        s, e = p["src"]
+        acc += (e - s) + p["freeze"]
+        end = round(acc * FPS)
+        total = end - prev
+        prev = end
+        n = max(round(e * FPS) - round(s * FPS), 0)
+        n = min(n, total)
+        if total > 0 and n == 0:
+            n = 1                          # 至少留 1 格原片畫面，才有東西可以停格
+        out.append((round(s * FPS), n, total - n))
+    return out
+
+
 def full_filter(d: dict, plist: list[dict], overlays: list[dict]) -> str:
-    """整段重新編碼的 filter_complex：模糊 → 切片段（停格用 tpad 複製最後一格）→ 接起來 → 疊標字。"""
+    """整段重新編碼的 filter_complex：先把來源轉成 25 格/秒的固定格線 → 模糊 → 依「格」切片段
+    （停格用 tpad 複製最後一格）→ 接起來 → 疊標字。切片用格號不用秒數，所以來源是 30、29.97 或可變幀率都一樣準。"""
     a = d["範圍"][0]
-    n = len(plist)
-    chain = [_blur_chain("0:v", "vb", d["模糊"], a), f"[vb]split={n}" + "".join(f"[s{i}]" for i in range(n))]
-    for i, p in enumerate(plist):
-        s, e = p["src"][0] - a, p["src"][1] - a
-        f = f"[s{i}]trim=start={s:.3f}:end={e:.3f},setpts=PTS-STARTPTS"
-        if p["freeze"]:
-            f += f",tpad=stop_mode=clone:stop_duration={p['freeze']:.3f}"
+    a_f = round(a * FPS)
+    frames = [(st, n, fz) for st, n, fz in piece_frames(plist) if n + fz > 0]
+    n = len(frames)
+    chain = [f"[0:v]fps={FPS}[vfps]", _blur_chain("vfps", "vb", d["模糊"], a),
+             f"[vb]split={n}" + "".join(f"[s{i}]" for i in range(n))]
+    for i, (st, k, fz) in enumerate(frames):
+        s0 = st - a_f
+        f = f"[s{i}]trim=start_frame={s0}:end_frame={s0 + k},setpts=PTS-STARTPTS"
+        if fz:
+            f += f",tpad=stop_mode=clone:stop={fz}"
         chain.append(f + f"[p{i}]")
     chain.append("".join(f"[p{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vc]")
     last = "vc"
@@ -702,16 +728,17 @@ def render_smart(video: Path, d: dict, plist: list[dict], audio: Path, dst: Path
             blur = d["模糊"]
             if blur and _in(s, e, *blur):
                 bs, be = blur[0] - s, blur[1] - s
-                fc = (f"[0:v]split[b][t];[t]crop=iw/2:ih/2:iw/2:0,boxblur=24:4[c];"
+                fc = (f"[0:v]fps={FPS},split[b][t];[t]crop=iw/2:ih/2:iw/2:0,boxblur=24:4[c];"
                       f"[b][c]overlay=W/2:0:enable='between(t,{bs:.3f},{be:.3f})'")
             else:
-                fc = "[0:v]null"
+                fc = f"[0:v]fps={FPS}"          # 先轉成固定 25 格（原片是 30、29.97、可變幀率時，格數才算得準，#346）
             if sg["freeze"]:
                 fc += f",tpad=stop_mode=clone:stop_duration={sg['freeze']:.3f}"
             fc += "[v]"
             cmd = ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{s:.3f}", "-t", f"{e - s:.3f}", "-i", str(video),
                    "-filter_complex", fc, "-map", "[v]", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-                   "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS), "-bf", "0", "-g", "250",
+                   "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS), "-frames:v", str(round((e - s + sg["freeze"]) * FPS)),
+                   "-bf", "0", "-g", "250",
                    "-f", "mpegts", str(part)]
         subprocess.run(cmd, check=True)
         listing.append(f"file '{part}'")
