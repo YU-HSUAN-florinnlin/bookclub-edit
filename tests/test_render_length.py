@@ -71,6 +71,31 @@ def test_full_length_exact_all_rates():
                 _check(w, name, n)
 
 
+def test_range_ends_at_source_end():
+    """b 比影片畫面軌長 0.2 秒（預設範圍取逐字稿長度，會發生）：轉格後少格時補到預期格數（對抗審查建議 1）。"""
+    global DUR
+    if not shutil.which("ffmpeg"):
+        return
+    old = DUR
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            w = Path(d)
+            for name in ("30", "2997", "vfr"):
+                DUR = 29.8
+                video = _src(w, name)
+                DUR = 30
+                pl = render.pieces(0, 30.0, [(5.0, 6.0), (10.0, 10.4)], [{"at": 15.0, "dur": 0.6}])
+                exp = render.output_length(pl)
+                aud = w / "a.wav"
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"sine=d={exp:.3f}:r=16000", str(aud)], check=True)
+                dst = w / f"end_{name}.mp4"
+                render.render_full(video, {"範圍": [0, 30.0], "模糊": None}, pl, aud, dst, "sw")
+                v = render.verify(dst, exp, [])
+                assert v["畫面格數"] == v["預期格數"], (name, v)
+    finally:
+        DUR = old
+
+
 def test_piece_frames_sum_matches_expected():
     pl = _plist(30)
     fr = render.piece_frames(pl)

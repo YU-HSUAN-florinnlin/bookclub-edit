@@ -36,7 +36,7 @@ TAG = "0-3"
 # 組裝相關程式 → 記下的雜湊（SHA-256 前 16 碼）。改了請看檔頭說明。
 ASSEMBLE_FILES_VERSION = 1
 ASSEMBLE_FILES = {   # 10-17 #122 第 1 版的起點
-    "bookclub/render.py": "16553f12409f74dc",   # 12-17 #346：整段重新編碼改依格號切片；每秒 25 格的原片成品一樣，只修 30／29.97／可變幀率原片的長度誤差，這次沒改成品的聲音和畫面（沒調號：已通過驗證的舊成品仍有效）
+    "bookclub/render.py": "b14a4c1fa95776b2",   # 12-17 #346：整段重新編碼改依格號切片；每秒 25 格的原片成品一樣，只修 30／29.97／可變幀率原片的長度誤差，這次沒改成品的聲音和畫面（沒調號：已通過驗證的舊成品仍有效）
     "bookclub/assemble.py": "c29a103f9b113d70",
     "bookclub/roomtone.py": "4ea9c4a050cbe090",
     "bookclub/silentedge.py": "6715c0e2b51c5ee8",

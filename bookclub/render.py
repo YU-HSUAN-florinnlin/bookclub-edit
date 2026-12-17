@@ -624,7 +624,7 @@ def full_filter(d: dict, plist: list[dict], overlays: list[dict]) -> str:
     a_f = round(a * FPS)
     frames = [(st, n, fz) for st, n, fz in piece_frames(plist) if n + fz > 0]
     n = len(frames)
-    chain = [f"[0:v]fps={FPS}[vfps]", _blur_chain("vfps", "vb", d["模糊"], a),
+    chain = [f"[0:v]fps={FPS},tpad=stop_mode=clone:stop={FPS}[vfps]",_blur_chain("vfps", "vb", d["模糊"], a),
              f"[vb]split={n}" + "".join(f"[s{i}]" for i in range(n))]
     for i, (st, k, fz) in enumerate(frames):
         s0 = st - a_f
