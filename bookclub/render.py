@@ -1076,9 +1076,12 @@ def join_jumps(new: np.ndarray, joins: list[float]) -> list[dict]:
 # ---------- 入口 ----------
 
 def check_methods(methods) -> None:
-    """輸出做法只剩 sw、hw；舊的「只重做片段」（smart，1217-2 拿掉）給白話錯誤。"""
+    """輸出做法只剩 sw、hw；舊的「只重做片段」（smart，1217-2 拿掉）與打錯的字都給白話錯誤。"""
     if "smart" in methods:
         raise ValueError("「只重做片段」這個輸出做法已經拿掉，請改用 sw（標準輸出）或 hw（Mac 硬體編碼）。")
+    bad = [m for m in methods if m not in ENCODERS]
+    if bad:
+        raise ValueError(f"不認得的輸出做法：{'、'.join(map(str, bad))}。請用 sw（標準輸出）或 hw（Mac 硬體編碼）。")
 
 def render_video(workdir: str | Path, start: float, end: float, *, video: str | Path | None = None,
                  label: bool = False, methods: list[str] = ("sw",), tag: str | None = None,

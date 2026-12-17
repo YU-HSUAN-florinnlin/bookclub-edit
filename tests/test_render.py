@@ -63,6 +63,13 @@ def test_check_methods_rejects_removed_smart():
         assert "已經拿掉" in str(e) and "sw" in str(e)
     else:
         raise AssertionError("smart 應該被擋下來")
+    for bad in (["Smart"], ["swx"]):   # 打錯的字也要白話擋下，不等到 render_full 才 KeyError
+        try:
+            render.check_methods(bad)
+        except ValueError as e:
+            assert "不認得" in str(e)
+        else:
+            raise AssertionError(f"{bad} 應該被擋下來")
 
 
 def test_merge_windows_combines_labels():

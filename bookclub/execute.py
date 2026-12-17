@@ -2234,6 +2234,9 @@ def run_execute(workdir: str | Path, *, start: float | None = None, end: float |
     b = float(end) if end is not None else float(video_duration(workdir) or 0.0)
     if b <= a:
         raise ValueError("不知道影片多長，用 --end 指定到幾分幾秒")
+    from bookclub import render as _render
+
+    _render.check_methods(list(methods or default_methods()))   # 先擋：免得前面生成跑了幾小時才在組裝失敗
     ctx = {"範圍": [a, b], "輸出做法": list(methods or default_methods()), "標記": tag_for(a, b)}
     from bookclub import finalcheck
 
