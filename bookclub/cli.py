@@ -83,7 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     ex_parser.add_argument("workdir", help="工作區路徑（要先跑過第 1 步轉文字、選定老師參考音）")
     ex_parser.add_argument("--start", help="從幾分幾秒（預設 0:00）")
     ex_parser.add_argument("--end", help="到幾分幾秒（預設影片結尾）")
-    ex_parser.add_argument("--methods", help="組裝的輸出做法（逗號分隔：hw、sw、smart；預設 sw 標準輸出；hw 只有 Mac）")
+    ex_parser.add_argument("--methods", help="組裝的輸出做法（逗號分隔：hw、sw；預設 sw 標準輸出；hw 只有 Mac）")
     ex_parser.add_argument("--only", help="只跑這幾步（逗號分隔：老師名字,學員重念,組裝）")
     ex_parser.add_argument("--redo", action="store_true", help="做過的也重跑（生成本身還是會沿用快取，見 README）")
     ex_parser.add_argument("--redo-returned", action="store_true",
@@ -228,7 +228,7 @@ def build_parser() -> argparse.ArgumentParser:
     rv.add_argument("--end", required=True, help="到幾分幾秒（例如 55:23）")
     rv.add_argument("--video", help="原片影片路徑")
     rv.add_argument("--label", action="store_true", help="另外輸出標字試看版（AI 處理的時段左上角標字、下方字幕是餵給模型的文字）")
-    rv.add_argument("--methods", default="sw", help="輸出做法（逗號分隔，預設 sw）：sw 整段軟體編碼、hw 硬體編碼（Mac）、smart 只重做有動到的片段")
+    rv.add_argument("--methods", default="sw", help="輸出做法（逗號分隔，預設 sw）：sw 整段軟體編碼、hw 硬體編碼（Mac）")
     rv.add_argument("--include-kept", action="store_true", help="設成保留原聲的學員也照樣換聲音（測試用）")
     rv.add_argument("--tag", help="輸出檔名標記（預設「開始分-結束分」）")
     rv.add_argument("--no-demo-freeze", action="store_true", help="不做停格示範與模糊示範（正式成品 run execute 本來就不做）")
@@ -372,6 +372,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"⚠️ {why}")
                 return 1
             try:
+                if args.methods:
+                    from bookclub.render import check_methods
+
+                    check_methods([m.strip() for m in args.methods.split(",")])
                 run_execute(args.workdir, start=parse_time(args.start) if args.start else None,
                             end=parse_time(args.end) if args.end else None,
                             methods=[m.strip() for m in args.methods.split(",") if m.strip()] if args.methods else None,
@@ -591,14 +595,18 @@ def main(argv: list[str] | None = None) -> int:
             from bookclub.review import parse_time
 
             methods = [m.strip() for m in args.methods.split(",") if m.strip()]
-            s = render_video(args.workdir, parse_time(args.start), parse_time(args.end), video=args.video,
-                             label=args.label, methods=methods, tag=args.tag, demo_freeze=not args.no_demo_freeze,
-                             demo_blur=not args.no_demo_freeze,
-                             include_kept=args.include_kept)
+            try:
+                s = render_video(args.workdir, parse_time(args.start), parse_time(args.end), video=args.video,
+                                 label=args.label, methods=methods, tag=args.tag, demo_freeze=not args.no_demo_freeze,
+                                 demo_blur=not args.no_demo_freeze,
+                                 include_kept=args.include_kept)
+            except ValueError as e:
+                print(f"⚠️ {e}")
+                return 1
             print(_json.dumps({k: v for k, v in s.items() if k != "警告"}, ensure_ascii=False, indent=1))
             return 0
         print("用法：bookclub render audio <工作區> [--video 影片]")
-        print("     bookclub render video <工作區> --start 37:00 --end 55:23 [--label] [--methods hw,sw,smart]")
+        print("     bookclub render video <工作區> --start 37:00 --end 55:23 [--label] [--methods hw,sw]")
         return 2
 
     parser.print_help()

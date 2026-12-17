@@ -5,7 +5,7 @@
 - 組裝相關程式的雜湊記在下面：程式改了這支測試就會失敗，提醒開發者選一個——
   1. 改了成品聽起來或看起來會不一樣的做法 → `render.ASSEMBLE_VERSION` 加 1，再更新下面的雜湊與版本號；
   2. 只是重構、改註解 → 只更新下面的雜湊，旁邊寫一句「這次沒改成品的聲音和畫面」。
-  雜湊只涵蓋這 5 支：組裝讀的計畫（nameplan、review、students、turns 的排法）和只重做片段用的 Swift 程式
+  雜湊只涵蓋這 5 支：組裝讀的計畫（nameplan、review、students、turns 的排法）
   改了也會影響成品，這支測試抓不到，改了要自己判斷要不要調號。
 
 獨立可跑：.venv/bin/python tests/test_assemble_version.py
@@ -36,7 +36,7 @@ TAG = "0-3"
 # 組裝相關程式 → 記下的雜湊（SHA-256 前 16 碼）。改了請看檔頭說明。
 ASSEMBLE_FILES_VERSION = 1
 ASSEMBLE_FILES = {   # 10-17 #122 第 1 版的起點
-    "bookclub/render.py": "b14a4c1fa95776b2",   # 12-17 #346：整段重新編碼改依格號切片；每秒 25 格的原片成品一樣，只修 30／29.97／可變幀率原片的長度誤差，這次沒改成品的聲音和畫面（沒調號：已通過驗證的舊成品仍有效）
+    "bookclub/render.py": "f39ebcc584a18369",   # 12-17 #347 拿掉 smart（只重做片段）：標準輸出的成品沒變，這次沒改成品的聲音和畫面（沒調號）；上一個雜湊的 #346：整段重新編碼改依格號切片；每秒 25 格的原片成品一樣，只修 30／29.97／可變幀率原片的長度誤差，這次沒改成品的聲音和畫面（沒調號：已通過驗證的舊成品仍有效）
     "bookclub/assemble.py": "c29a103f9b113d70",
     "bookclub/roomtone.py": "4ea9c4a050cbe090",
     "bookclub/silentedge.py": "6715c0e2b51c5ee8",

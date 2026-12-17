@@ -1,4 +1,4 @@
-"""bookclub/render.py 的單元測試（純函式）：片段、時間換算、只重做片段的規劃、標字時段合併、文字比對。
+"""bookclub/render.py 的單元測試（純函式）：片段、時間換算、標字時段合併、文字比對。
 
 獨立可跑：.venv/bin/python tests/test_render.py
 """
@@ -55,21 +55,14 @@ def test_snap_and_ceil_frames():
     assert render.ceil_frames(0.25) == 0.28
 
 
-def test_smart_plan_copies_between_keyframes():
-    pl = render.pieces(100, 200, [], [])
-    keys = [96, 132, 168, 204]
-    plan = render.smart_plan(pl, keys, None)
-    assert plan[0] == {"src": [100, 132], "做法": "重做", "freeze": 0.0}   # 開頭不是關鍵畫面
-    assert plan[1]["做法"] == "複製" and plan[1]["src"] == [132, 200]
-
-
-def test_smart_plan_blur_and_freeze_reencode():
-    pl = render.pieces(132, 240, [], [{"at": 240, "dur": 2.0}])
-    plan = render.smart_plan(pl, [132, 168, 204, 240], [170, 180])
-    kinds = [(p["src"], p["做法"], p["freeze"]) for p in plan]
-    # 模糊那一段、後面接停格那一段都要重做，相鄰的合併成一段編碼
-    assert kinds == [([132, 168], "複製", 0.0), ([168, 240], "重做", 2.0)]
-    assert sum(p["src"][1] - p["src"][0] for p in plan) == 108
+def test_check_methods_rejects_removed_smart():
+    render.check_methods(["sw", "hw"])
+    try:
+        render.check_methods(["sw", "smart"])
+    except ValueError as e:
+        assert "已經拿掉" in str(e) and "sw" in str(e)
+    else:
+        raise AssertionError("smart 應該被擋下來")
 
 
 def test_merge_windows_combines_labels():

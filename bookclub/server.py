@@ -760,8 +760,8 @@ def fps_notice(video: Path | str | None) -> str | None:
             return None
         n = f"{shown:.2f}".rstrip("0").rstrip(".")
         head = f"這支影片每秒格數不固定，平均約 {n} 格" if variable else f"這支影片每秒 {n} 格"
-        return (f"{head}（Zoom 原始錄影通常是每秒 {render.FPS} 格）。用預設的「標準輸出」組裝會自動轉成 {render.FPS} 格，不用另外處理；"
-                f"第 4 步進階設定先不要選「只重做有動到的片段」。如果這是從雲端空間下載或轉檔過的版本，手上有 Zoom 原始錄影檔的話，建議改用原始檔。")
+        return (f"{head}（Zoom 原始錄影通常是每秒 {render.FPS} 格）。用預設的「標準輸出」組裝會自動轉成 {render.FPS} 格，不用另外處理。"
+                f"如果這是從雲端空間下載或轉檔過的版本，手上有 Zoom 原始錄影檔的話，建議改用原始檔。")
     except Exception:  # noqa: BLE001 — 讀不到不提醒、不影響原流程
         return None
 

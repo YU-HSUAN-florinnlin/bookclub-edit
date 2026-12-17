@@ -1,6 +1,6 @@
 """流程第 4 步（組裝影片，09-28 測試版）：一段範圍內，換聲音＋刪除＋停格＋模糊示範，輸出影片。
 
-`bookclub render video <工作區> --start 37:00 --end 55:23 [--label] [--methods hw,sw,smart]`
+`bookclub render video <工作區> --start 37:00 --end 55:23 [--label] [--methods hw,sw]`
 
 先聲音、後畫面、最後只編碼一次：
 
@@ -12,8 +12,7 @@
    聲音重疊（09-30）：除了「不用改」，重疊那一小段一律消音（被學員重念蓋到的跟著換掉）；
    「兩邊都重生成、前後排開」還沒做，先消音、不停格。還有重疊留著原聲就不輸出成品
 4. 模糊示範：一段 30 秒模糊畫面右上四分之一
-5. 輸出三種做法比速度：整段硬體編碼（h264_videotoolbox）、整段軟體編碼（libx264 medium）、
-   只重做有動到的片段（其他直接複製，片段接在一起）
+5. 輸出做法：整段硬體編碼（h264_videotoolbox）、整段軟體編碼（libx264 medium，預設）
 6. 驗證：長度＝原長度－刪除＋停格（誤差 < 0.1 秒）、聲音畫面等長、剪點前後沒有黑畫面
 
 `--label`：另外輸出標字試看版：AI 處理過的時段左上角小字、生成的時段下方字幕是餵給模型的文字。
@@ -579,13 +578,6 @@ def _gain(clip: np.ndarray, ref: np.ndarray, max_gain: float = 8.0) -> float:
 
 # ---------- 畫面 ----------
 
-def keyframes(video: Path, a: float, b: float) -> list[float]:
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-skip_frame", "nokey", "-read_intervals",
-                        f"{max(0, a - 60)}%{b + 60}", "-show_entries", "frame=pts_time", "-of", "csv=p=0", str(video)],
-                       capture_output=True, text=True, check=True).stdout
-    return sorted({round(float(x), 6) for x in r.split() if x.strip()})
-
-
 def _blur_chain(inp: str, out: str, blur: list[float] | None, offset: float) -> str:
     """右上四分之一模糊（enable 用這一段輸入的時間）。"""
     if not blur:
@@ -663,41 +655,6 @@ def render_full(video: Path, d: dict, plist: list[dict], audio: Path, dst: Path,
     return time.time() - t
 
 
-def smart_plan(plist: list[dict], keys: list[float], blur: list[float] | None) -> list[dict]:
-    """只重做有動到的片段：每個片段切在關鍵畫面上；開頭不是關鍵畫面、碰到模糊、後面接停格的那一小段重新編碼，
-    其他直接複製。回傳 [{src:[s,e], 做法: 複製/重做, freeze}]（純函式）。"""
-    out = []
-    for p in plist:
-        s, e = p["src"]
-        cuts = [s] + [k for k in keys if s < k < e] + [e]
-        segs = []
-        for x, y in zip(cuts, cuts[1:]):
-            dirty = (not any(abs(x - k) < 1e-3 for k in keys)) or (blur and _in(x, y, blur[0], blur[1]))
-            segs.append({"src": [x, y], "做法": "重做" if dirty else "複製", "freeze": 0.0})
-        if p["freeze"]:
-            segs[-1]["做法"] = "重做"
-            segs[-1]["freeze"] = p["freeze"]
-        # 相鄰同做法合併（重做的合併成一段編碼；複製的合併成一段複製）
-        merged = []
-        for sg in segs:
-            if merged and merged[-1]["做法"] == sg["做法"] and not merged[-1]["freeze"]:
-                merged[-1]["src"][1] = sg["src"][1]
-                merged[-1]["freeze"] = sg["freeze"]
-            else:
-                merged.append(sg)
-        out += merged
-    return out
-
-
-def avconcat_helper() -> Path | None:
-    """macOS 上把 `avconcat.swift` 編譯到 ~/.cache/bookclub/avconcat-<原始碼雜湊前 8 碼>（10-08 起跟選檔小程式共用
-    `fileio.swift_build`：先確認有裝 Xcode 命令列工具才編，免得跳出「要安裝開發者工具嗎？」視窗；編譯超過 120 秒算失敗）。
-    不是 macOS、沒有工具或編譯失敗回傳 None。"""
-    from bookclub.fileio import swift_build
-
-    return swift_build(Path(__file__).with_name("avconcat.swift"), "avconcat")
-
-
 def quicktime_ok(path: Path) -> bool | None:
     """用 macOS 內建的 avconvert（跟 QuickTime 同一套 AVFoundation）把整支轉成小尺寸，轉得完＝QuickTime 解得了。
     不是 macOS 回傳 None。轉出來的小檔案放暫存資料夾。"""
@@ -710,63 +667,6 @@ def quicktime_ok(path: Path) -> bool | None:
         r = subprocess.run(["avconvert", "--source", str(path), "--preset", "Preset640x480",
                             "--output", str(Path(tmp) / "t.mov"), "--replace"], capture_output=True, text=True)
         return r.returncode == 0 and (Path(tmp) / "t.mov").is_file()
-
-
-def render_smart(video: Path, d: dict, plist: list[dict], audio: Path, dst: Path, work: Path) -> tuple[float, dict]:
-    keys = keyframes(video, *d["範圍"])
-    plan = smart_plan(plist, keys, d["模糊"])
-    work.mkdir(parents=True, exist_ok=True)
-    t0 = time.time()
-    listing = []
-    for i, sg in enumerate(plan):
-        s, e = sg["src"]
-        part = work / f"{i:03d}.ts"
-        if sg["做法"] == "複製":
-            cmd = ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{s:.3f}", "-t", f"{e - s:.3f}", "-i", str(video),
-                   "-map", "0:v", "-c:v", "copy", "-bsf:v", "h264_mp4toannexb", "-f", "mpegts", str(part)]
-        else:
-            blur = d["模糊"]
-            if blur and _in(s, e, *blur):
-                bs, be = blur[0] - s, blur[1] - s
-                fc = (f"[0:v]fps={FPS},split[b][t];[t]crop=iw/2:ih/2:iw/2:0,boxblur=24:4[c];"
-                      f"[b][c]overlay=W/2:0:enable='between(t,{bs:.3f},{be:.3f})'")
-            else:
-                fc = f"[0:v]fps={FPS}"          # 先轉成固定 25 格（原片是 30、29.97、可變幀率時，格數才算得準，#346）
-            if sg["freeze"]:
-                fc += f",tpad=stop_mode=clone:stop_duration={sg['freeze']:.3f}"
-            fc += "[v]"
-            cmd = ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{s:.3f}", "-t", f"{e - s:.3f}", "-i", str(video),
-                   "-filter_complex", fc, "-map", "[v]", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-                   "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(FPS), "-frames:v", str(round((e - s + sg["freeze"]) * FPS)),
-                   "-bf", "0", "-g", "250",
-                   "-f", "mpegts", str(part)]
-        subprocess.run(cmd, check=True)
-        listing.append(f"file '{part}'")
-    lst = work / "片段.txt"
-    lst.write_text("\n".join(listing) + "\n", encoding="utf-8")
-    helper = avconcat_helper()
-    if helper:
-        # macOS：用 AVFoundation 接（各段編碼參數不同，ffmpeg 接成一支 mp4 時 QuickTime 會在接縫解不了）
-        mp4s = []
-        for i in range(len(plan)):
-            mp4 = work / f"{i:03d}.mp4"
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(work / f"{i:03d}.ts"), "-c", "copy",
-                            str(mp4)], check=True)
-            mp4s.append(str(mp4))
-        (work / "片段_mp4.txt").write_text("\n".join(mp4s) + "\n", encoding="utf-8")
-        m4a = work / "聲音.m4a"
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(audio), "-c:a", "aac", "-b:a", "128k", "-ac", "2",
-                        str(m4a)], check=True)
-        subprocess.run([str(helper), str(work / "片段_mp4.txt"), str(m4a), str(dst)], check=True, capture_output=True)
-    else:
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(audio),
-                        "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ac", "2",
-                        "-movflags", "+faststart", str(dst)], check=True)
-    spent = time.time() - t0
-    stat = {"接片段": "AVFoundation" if helper else "ffmpeg（QuickTime 可能在接縫解不了）", "片段數": len(plan), "重做段數": sum(1 for sg in plan if sg["做法"] == "重做"),
-            "重做秒數": round(sum(sg["src"][1] - sg["src"][0] for sg in plan if sg["做法"] == "重做"), 1),
-            "複製秒數": round(sum(sg["src"][1] - sg["src"][0] for sg in plan if sg["做法"] == "複製"), 1)}
-    return spent, stat
 
 
 # ---------- 驗證 ----------
@@ -1175,6 +1075,11 @@ def join_jumps(new: np.ndarray, joins: list[float]) -> list[dict]:
 
 # ---------- 入口 ----------
 
+def check_methods(methods) -> None:
+    """輸出做法只剩 sw、hw；舊的「只重做片段」（smart，1217-2 拿掉）給白話錯誤。"""
+    if "smart" in methods:
+        raise ValueError("「只重做片段」這個輸出做法已經拿掉，請改用 sw（標準輸出）或 hw（Mac 硬體編碼）。")
+
 def render_video(workdir: str | Path, start: float, end: float, *, video: str | Path | None = None,
                  label: bool = False, methods: list[str] = ("sw",), tag: str | None = None,
                  demo_freeze: bool = False, demo_blur: bool = False, min_free_gb: float | None = None,
@@ -1188,6 +1093,7 @@ def render_video(workdir: str | Path, start: float, end: float, *, video: str | 
 
     from bookclub import review
 
+    check_methods(methods)
     workdir = Path(workdir).expanduser()
     video = Path(video).expanduser() if video else review.video_path(workdir)
     if not video or not video.is_file():
@@ -1300,10 +1206,7 @@ def render_video(workdir: str | Path, start: float, end: float, *, video: str | 
         dst = out / f"成品_{vtag}_{m}.mp4"
         # 09-29：先輸出到暫存檔名，驗證通過才換成正式檔名；中斷的殘檔、驗證沒過的檔不會被當成做好了
         tmp = out / f"_輸出中_成品_{vtag}_{m}.mp4"
-        if m == "smart":
-            spent, stat = render_smart(video, d, plist, au["新聲音"], tmp, out / f"_片段_{tag}")
-        else:
-            spent, stat = render_full(video, d, plist, au["新聲音"], tmp, m), {}
+        spent, stat = render_full(video, d, plist, au["新聲音"], tmp, m), {}
         ver = verify(tmp, expected, joins, full_decode=True)
         if ver["通過"]:
             tmp.replace(dst)

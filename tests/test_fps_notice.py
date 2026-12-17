@@ -36,7 +36,7 @@ def main() -> None:
         # 可變幀率：每隔幾格丟掉一格，平均約 20 格、r_frame_rate 仍標 25
         nv = server.fps_notice(make(d / "v.mp4", "25", "select='mod(n,5)'"))
         assert nv and "不固定" in nv and "平均約 20" in nv, nv   # 可變時顯示平均格數，不是 r_frame_rate
-        assert "只重做有動到的片段" in n30 and "不固定" not in n30, n30   # 文字要提醒別選 smart
+        assert "只重做" not in n30 and "不固定" not in n30, n30   # smart 拿掉了（1217-2），不再提醒別選它
         # 讀不到：不存在的檔、不是影片、None 都回 None、不報錯
         assert server.fps_notice(d / "沒有這個檔.mp4") is None
         junk = d / "junk.mp4"

@@ -19,7 +19,7 @@
   - 第 4 步生成與組裝：`execute.py`（一次跑完）、`tts.py`（老師 AI 聲音）、`nameplan.py`（名字處理計畫）、`students.py`（學員匿名聲線）、`studentgen.py`（學員自己聲音念代號）、`fit.py`（放回時間格）、`pauses.py`（插入停頓）、`assemble.py`（組新聲音軌）、`render.py`（組影片）、`proclog.py`（處理紀錄）、`execcounts.py`（逐類統計）、`timemap.py`（原片↔成品時間）
   - 第 5 步成品檢查：`finalcheck.py`、`finalcards.py`（卡片）、`needs.py`（修改需求紀錄、`bookclub upgrade`）
   - 環境與共用：`config.py`、`profile.py`（第 0 步設定包）、`doctor.py`（健檢）、`detect.py`、`system_info.py`、`models.py`（模型下載）、`keepawake.py`（防睡眠）、`shrinktool.py`（Windows「縮小虛擬硬碟」放到桌面、清理後提醒）、`fileio.py`（選檔、Windows 檔案進出）、`csvfile.py`（Big5／UTF-8 CSV）、`safeview.py`（`bookclub inspect`）、`server.py`（網頁伺服器）、`_cosyvoice_compat.py`（CosyVoice 相容修補）
-  - Swift 小工具（Mac 才用，伺服器啟動時編譯到 `~/.cache/bookclub/`）：`avconcat.swift`（AVFoundation 接片段）、`filepicker.swift`（常駐選檔視窗）
+  - Swift 小工具（Mac 才用，伺服器啟動時編譯到 `~/.cache/bookclub/`）：`filepicker.swift`（常駐選檔視窗）
   - `web/`：網頁前端（`app.js`、`cards.js`、`review.js`、`finalcheck.js`、`fileio.js`、`index.html`、`style.css`）
 - `tests/`：每支 `test_*.py` 都能獨立跑；`fake_workdir.py` 建全合成的假工作區；`_testtmp.py` 讓暫存檔集中、跑完自動清；`smoke/` 實際跑模型；`snapshots/`＋`web_harness.js` 是網頁快照測試。
 - `docs/`：工作區格式、AI 查資料規則、套件鎖定、之後要做（見文末索引）。

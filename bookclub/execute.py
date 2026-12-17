@@ -55,7 +55,7 @@ def _now() -> str:
 
 
 def default_methods() -> list[str]:
-    """整段軟體編碼（09-29 宇軒定案：Mac、Windows 同一套 libx264，結果一樣；硬體編碼、只重做片段是選項）。"""
+    """整段軟體編碼（09-29 宇軒定案：Mac、Windows 同一套 libx264，結果一樣；硬體編碼是選項）。"""
     return ["sw"]
 
 
@@ -64,8 +64,7 @@ _METHODS_CACHE: list | None = None
 
 def method_options() -> list[list[str]]:
     """網頁第 4 步「進階設定」裡的輸出方式（10-01 第三批 8）：標準輸出（軟體編碼，Mac、Windows／WSL 都能跑）一定有；
-    硬體編碼只有 Mac 的 ffmpeg 有 h264_videotoolbox 才列；只重做有動到的片段要 Mac 的 AVFoundation（Windows 接出來的
-    QuickTime 解不了），也只在 Mac 列。回傳 [[值, 畫面上的名稱], ...]。"""
+    硬體編碼只有 Mac 的 ffmpeg 有 h264_videotoolbox 才列。回傳 [[值, 畫面上的名稱], ...]。"""
     global _METHODS_CACHE
     if _METHODS_CACHE is not None:
         return _METHODS_CACHE
@@ -77,7 +76,6 @@ def method_options() -> list[list[str]]:
             enc = ""
         if "h264_videotoolbox" in enc:
             out.append(["hw", "快的輸出方式（用這台 Mac 的顯示晶片，只有 Mac 能用）"])
-        out.append(["smart", "只重做有動到的片段（只有 Mac 能用）"])
     _METHODS_CACHE = out
     return out
 

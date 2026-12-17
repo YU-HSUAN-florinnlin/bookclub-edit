@@ -478,7 +478,7 @@ def dev_tools_ready(run=None) -> bool:
 def swift_build(src: Path, name: str, which=None, run=None) -> Path | None:
     """把 Swift 小程式編譯到 `~/.cache/bookclub/<name>-<原始碼雜湊前 8 碼>`（同一份原始碼才共用；
     主資料夾與分身資料夾的原始碼不同就各編各的）。不是 Mac、沒裝 Xcode 命令列工具、沒有 swiftc、
-    編譯失敗或超過 120 秒都回 None。`render.avconcat_helper` 也用這一支。"""
+    編譯失敗或超過 120 秒都回 None。"""
     import hashlib
     import sys
 

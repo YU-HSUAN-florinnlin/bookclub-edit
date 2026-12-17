@@ -645,7 +645,7 @@ def test_log_products_by_tag_and_mtime():
     log = _blog(w, T2, "render video 0-3")
     old = _prod(w, "成品_0-3_sw.mp4", T1)                     # 同標記、上一次做的
     new_sw = _prod(w, "成品_0-3_hw.mp4", T2, 30)
-    edge = _prod(w, "成品_0-3_smart.mp4", T2, -1.5)            # 早 1.5 秒以內也算（處理紀錄先算好、成品後換上）
+    edge = _prod(w, "成品_0-3_hw2.mp4", T2, -1.5)            # 早 1.5 秒以內也算（處理紀錄先算好、成品後換上）
     _prod(w, "成品_0-3_標字版.mp4", T2, 90)                     # 標字版不算
     _prod(w, "成品_0-3_sw_驗證沒過.mp4", T2, 90)                # 驗證沒過不算
     _prod(w, "成品_0-2_sw.mp4", T2, 90)                        # 別的範圍不算
